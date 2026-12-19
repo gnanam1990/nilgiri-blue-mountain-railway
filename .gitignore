@@ -1,0 +1,12 @@
+node_modules/
+work/
+output/
+generated_images/
+library-files/
+shared/
+scratch/
+.env
+.env.*
+*.log
+*.bundle
+.DS_Store

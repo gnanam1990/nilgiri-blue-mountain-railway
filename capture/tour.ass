@@ -1,0 +1,20 @@
+[Script Info]
+Title: Nilgiri
+ScriptType: v4.00+
+PlayResX: 1920
+PlayResY: 1080
+ScaledBorderAndShadow: yes
+WrapStyle: 2
+
+[V4+ Styles]
+Format: Name, Fontname, Fontsize, PrimaryColour, SecondaryColour, OutlineColour, BackColour, Bold, Italic, Underline, StrikeOut, ScaleX, ScaleY, Spacing, Angle, BorderStyle, Outline, Shadow, Alignment, MarginL, MarginR, MarginV, Encoding
+Style: Title,Liberation Serif,91,&H00E6F5FF,&H00FFFFFF,&H8009130F,&H6406110A,0,0,0,0,100,100,1,0,1,2,3,5,55,55,52,1
+Style: Sub,Noto Sans,47,&H00F3FAFF,&H00FFFFFF,&H980D1710,&H980D1710,0,0,0,0,100,100,0,0,3,10,0,2,72,72,78,1
+
+[Events]
+Format: Layer, Start, End, Style, Name, MarginL, MarginR, MarginV, Effect, Text
+Dialogue: 0,0:00:00.00,0:00:04.00,Title,,0,0,0,,{\fad(550,650)\pos(960,762)}Nilgiri: The Blue Mountain Railway
+Dialogue: 1,0:00:04.05,0:00:07.92,Sub,,0,0,0,,{\fad(150,300)}Welcome to Mettupalayam. The train for Ooty is ready to depart.
+Dialogue: 1,0:01:56.65,0:02:00.96,Sub,,0,0,0,,{\fad(200,350)}Now arriving at Coonoor. The rack section ends here.
+Dialogue: 1,0:02:41.00,0:02:45.80,Sub,,0,0,0,,{\fad(200,350)}Udhagamandalam, also known as Ooty. This is our final stop.
+Dialogue: 0,0:02:46.00,0:02:50.00,Title,,0,0,0,,{\fad(600,800)}Built with GPT-6.3 Astra

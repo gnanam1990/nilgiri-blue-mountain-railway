@@ -1,0 +1,37 @@
+{
+  "name": "nilgiri-blue-mountain-railway",
+  "version": "3.0.0",
+  "description": "A real-time mountain railway journey",
+  "scripts": {
+    "test": "node smoke.mjs",
+    "build": "tsc --noEmit && vite build --base=./",
+    "dev": "vite",
+    "preview": "vite preview",
+    "predev": "node restore-assets.mjs",
+    "prebuild": "node restore-assets.mjs",
+    "test:route": "node route-test.mjs",
+    "test:boards": "node boards-test.mjs",
+    "test:mobile": "node mobile-test.mjs",
+    "film:audio": "node capture/mix.mjs",
+    "film:check": "node capture/verify.mjs",
+    "film:prepare": "node capture/prepare.mjs && bash capture/compile.sh",
+    "film:encode": "bash capture/encode.sh && bash capture/mux.sh",
+    "film:thumbs": "node capture/thumbnail.mjs"
+  },
+  "keywords": [],
+  "author": "",
+  "license": "ISC",
+  "type": "module",
+  "dependencies": {
+    "postprocessing": "^6.39.6",
+    "three": "^0.187.0"
+  },
+  "devDependencies": {
+    "@types/three": "^0.187.0",
+    "playwright": "^1.66.1",
+    "prettier": "^3.10.3",
+    "typescript": "^7.1.2",
+    "vite": "^8.4.4"
+  },
+  "private": true
+}
