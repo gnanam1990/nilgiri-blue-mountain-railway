@@ -1,3 +1,8 @@
+import { lakeSector, lakeLife, waterTime } from "./lake";
+import { settlement, stationRoof, stationWall } from "./cottages";
+import { meadow } from "./meadow";
+import { lakeLevel } from "./route";
+let upland: T.MeshStandardMaterial;
 import * as T from "three";
 import {
   cube,
@@ -117,10 +122,24 @@ function platform(i) {
         0.095,
       );
   }
-  a(0xefd498, 8, 2.22, 16, 3.5, 3.5, 22);
+  for (let g = 0; g < 4; g++)
+    a(
+      stationWall,
+      8,
+      2.22,
+      7.75 + g * 5.5,
+      3.5,
+      3.5,
+      5.5,
+      0,
+      0,
+      0,
+      cube,
+      0xf6dead,
+    );
   for (let j of [-1, 1])
     a(
-      i === 7 ? 0x284739 : 0xa53a21,
+      stationRoof,
       6 + j * 2.1,
       4.27,
       16,
@@ -130,6 +149,8 @@ function platform(i) {
       0,
       0,
       -j * 0.32,
+      cube,
+      i === 7 ? 0x284739 : 0xa53a21,
     );
   for (let z = 5; z < 28; z += 4) {
     a(0x30483e, 2.45, 2.1, z, 0.14, 3.3, 0.14);
@@ -522,7 +543,10 @@ function sector(start) {
     cols = [];
   for (let x = -120; x <= 120; x += abs(x) > 150 ? 15 : abs(x) > 42 ? 3 : 1)
     cols.push(x);
-  let N = cols.length;
+  const upper = start >= 3920;
+  const lakeside = start >= 4160;
+  if (lakeside) while (cols.at(-1) < 265) cols.push(cols.at(-1) + 4);
+  const N = cols.length;
   for (let j = 0; j <= 80; j++) {
     let s = start + j,
       p = point(s),
@@ -537,9 +561,25 @@ function sector(start) {
           (0.49 + 0.51 * smooth((abs(d) - 1) / 2)) *
           (0.7 + 0.3 * sin(0.7 * x + 0.25 * s) ** 2);
       v.push(x, y, -s);
-      u.push(x / 6, (s + y * 0.42) / 6);
+      if (upper)
+        u.push(
+          (x + noise(x * 0.17, s * 0.13) * 0.43) / 10,
+          (s + y * 0.34) / 10,
+        );
+      else u.push(x / 6, (s + y * 0.42) / 6);
       let shade = s >= 1520 && s < 3920 && abs(d) > 6 ? 0.44 : 0.88;
-      colors.push(c * 0.61 * shade, c * 1.25 * shade, c * 0.45 * shade);
+      if (upper) {
+        const dust = noise(x / 31, s / 28) * 0.37 + noise(x / 7, s / 9) * 0.24;
+        const q = 0.82 + c * 0.15 + noise(x / 2, s / 2) * 0.084;
+        const path = 1 - smooth((abs(d) - 1.38) / 2.9);
+        const wet =
+          lakeside && d > 13 ? 1 - smooth(abs(y - lakeLevel) / 1.53) : 0;
+        colors.push(
+          (q + dust * 0.64) * (1 + path * 0.25 + wet * 0.18),
+          (q - 0.11 - dust * 0.44) * (1 - 0.39 * path - 0.37 * wet),
+          (q - 0.13 + dust * 0.37) * (1 - 0.35 * path - 0.49 * wet),
+        );
+      } else colors.push(c * 0.61 * shade, c * 1.25 * shade, c * 0.45 * shade);
       if (j && k && !(F <= 26 && d > -3 && d <= 3))
         ind.push(i - N - 1, i - N, i, i, i - 1, i - N - 1);
     });
@@ -802,7 +842,13 @@ function sector(start) {
       ) {
         let f =
           1 - 0.67 * smooth(1 - Math.hypot(cols[k] - d, y + start - s) / size);
-        for (let l = 0; l < 3; l++) colors[(y * N + k) * 3 + l] *= f;
+        // Limit overlapping canopies. Under forest cover skylight remains.
+        for (let l = 0; l < 3; l++) {
+          const z = (y * N + k) * 3 + l;
+          colors[z] = upper
+            ? Math.max([0.32, 0.355, 0.224][l], colors[z] * (0.69 + 0.31 * f))
+            : Math.max(0.041, colors[z] * f);
+        }
       }
     }
   }
@@ -900,7 +946,35 @@ function sector(start) {
         );
     }
   }
-  surface(v, u, ind, grassMat, o, colors);
+  surface(v, u, ind, upper ? upland : grassMat, o, colors);
+  // Interpolate the exact piecewise-linear surface, including the diagonal
+  // that splits each cell. The input is in world coordinates.
+  function ground(x: number, s: number) {
+    const j = Math.max(0, Math.min(79, Math.floor(s - start))),
+      fz = s - start - j;
+    const row = j * N;
+    const px = v[row * 3] * (1 - fz) + v[(row + N) * 3] * fz - cols[0];
+    const d = x - px;
+    let l = 0,
+      h = cols.length - 1;
+    while (h - l > 1) {
+      const mid = (l + h) >> 1;
+      if (cols[mid] < d) l = mid;
+      else h = mid;
+    }
+    const fx = (d - cols[l]) / (cols[h] - cols[l]);
+    const A = v[(row + l) * 3 + 1],
+      B = v[(row + h) * 3 + 1],
+      C = v[(row + l + N) * 3 + 1],
+      D = v[(row + h + N) * 3 + 1];
+    return fx > fz
+      ? A * (1 - fx) + B * (fx - fz) + D * fz
+      : A * (1 - fz) + C * (fz - fx) + D * fx;
+  }
+  if (lakeside) {
+    lakeSector(o, v, ind, start);
+    lakeLife(b, start, ground);
+  }
   if (start === 2240) {
     const base = point(2297);
     for (const [dx, dz, k] of [
@@ -925,6 +999,7 @@ function sector(start) {
           sin(s / 33 + k * 0.12) * 4.4 +
           sin(s / 14 + k * 0.14) * 1.2;
         if (
+          (s >= 2320 && s < 2960 && d < -22) ||
           abs(d) > 75 ||
           abs(d) < (station(s) < 46 ? 15 : 5) ||
           (near(s, bridges) < 60 && abs(d) < 12) ||
@@ -1005,23 +1080,8 @@ function sector(start) {
     }
     batch.finish();
   }
-  if ((start >= 2400 && start <= 2880) || start >= 4240)
-    for (let j = 0; j < 32; j++) {
-      let s = start + r() * 80,
-        x = point(s).x - (s > 4239 && s < 4290 ? 41 : 24) - r() * 45,
-        h = land(s, x);
-      a(r() < 0.5 ? 0xe7cb9b : 0xe8ece0, x, h, -s, 9, 10, 7);
-      let col =
-        start >= 2640 && start < 2940
-          ? 0x33513b
-          : r() < 0.55
-            ? 0xab3d23
-            : 0x22659a;
-      for (let j of [-1, 1]) {
-        a(col, x + j * 2.4, h + 5.7, -s, 5.2, 0.32, 8, 0, 0, -j * 0.31);
-        a(0x233439, x + 4.54, h + 3, -s + j * 1.7, 0.12, 1.4, 1.13);
-      }
-    }
+  if ((start >= 2320 && start <= 2880) || start >= 4240)
+    settlement(start, b, ground);
   // Fastenings, loose shoulder stone, kilometre markers and line wires.
   let detail = group(o),
     hardware = new Batch(detail);
@@ -1153,6 +1213,7 @@ export function terrainAssets(s: number) {
 
 export async function world(progress) {
   grassMat.map = textures.ground;
+  upland = meadow();
   grassMat.normalMap = textures.groundnor_gl;
   grassMat.aoMap = grassMat.roughnessMap = textures.groundarm;
   material("tea").vertexColors = true;
@@ -1200,16 +1261,6 @@ export async function world(progress) {
       }
     b.finish();
   }
-  let lake = mesh(
-    scene,
-    new T.CircleGeometry(230, 96),
-    water,
-    point(4400).x + 218,
-    point(4400).y - 9,
-    -4410,
-  );
-  lake.rotation.x = -PI / 2;
-  lakeTown();
   for (let i = 0; i < 130; i++) {
     let m = new T.Sprite(
       new T.SpriteMaterial({
@@ -1224,10 +1275,11 @@ export async function world(progress) {
   }
 }
 export function view(s, t, low) {
+  waterTime(t);
   if (ready.size < 2) terrainAssets(s);
   chunks.forEach((o) => {
     let d = abs(o.userData.s - s);
-    o.visible = d < (low ? 151 : 202);
+    o.visible = d < (s > 4160 ? 310 : low ? 151 : 202);
     o.userData.detail.visible = d < 66;
     if (o.visible)
       for (let obj of o.children as any[]) {
@@ -1279,105 +1331,4 @@ export function view(s, t, low) {
       m.visible = abs(z - s) < 105;
     }
   });
-}
-// Hillside across Ooty Lake. All shore and house heights use the same function.
-function lakeTown() {
-  const town = group(),
-    b = new Batch(town),
-    a = b.add.bind(b);
-  const level = point(4400).y - 9;
-  let seed = 247;
-  const random = () => (seed = (seed * 16807) % 2147483647) / 2147483647;
-  const bank = (q: number) =>
-    53 + 9 * sin(q * 0.035) + 6 * sin(q * 0.065) + 4 * noise(q * 0.044, 15);
-  const ground = (d: number, q: number) =>
-    level -
-    1.7 +
-    Math.max(0, d) * (0.31 + noise(q * 0.014, d * 0.017) * 0.22) +
-    Math.min(1, Math.max(0, d / 16)) * noise(q * 0.055, d * 0.033) * 2;
-  const vs = [],
-    uv = [],
-    indices = [],
-    colors = [];
-  for (let j = 0; j <= 158; j++)
-    for (let i = 0; i <= 44; i++) {
-      const q = 4200 + j * 3,
-        d = (i - 1) * 3,
-        x = bank(q) + d;
-      const k = vs.length / 3;
-      vs.push(x, ground(d, q), -q);
-      uv.push(x * 0.19, q * 0.19);
-      const c = 0.46 + random() * 0.24;
-      colors.push(c * 0.66, c * 1.12, c * 0.55);
-      if (i && j) indices.push(k - 46, k - 45, k, k, k - 1, k - 46);
-    }
-  surface(vs, uv, indices, grassMat, town, colors);
-  const tree = (x: number, y: number, q: number, h: number) => {
-    for (const angle of [0, 1.57])
-      a(
-        foliage[2],
-        x,
-        y + h * 0.45,
-        -q,
-        h * 0.77,
-        h,
-        1,
-        angle + q,
-        0,
-        0,
-        plane,
-        0xa8b78d,
-      );
-  };
-  for (let j = 0; j < 110; j++) {
-    const q = 4220 + j * 3.6,
-      d = 5 + random() * 6,
-      x = bank(q) + d;
-    tree(x, ground(d, q), q, 5 + random() * 7);
-  }
-  for (let j = 0; j < 45; j++)
-    for (let i = 0; i < 9; i++) {
-      const q = 4220 + j * 8.5 + random() * 2,
-        d = i * 10 + 13 + random() * 3,
-        x = bank(q) + d,
-        y = ground(d, q);
-      if (random() < 0.33) {
-        tree(x, y, q, 7 + random() * 9);
-        continue;
-      }
-      const tint = [0xe5d8ad, 0xbbd0bb, 0xe1cdbe, 0xe4e3d3, 0xd4bab1][
-        Math.floor(random() * 5)
-      ];
-      const roof = [0xa4482c, 0x8e3722, 0x375d71, 0x556362][
-        Math.floor(random() * 4)
-      ];
-      const h = 2.1 + Math.floor(random() * 2) * 2.4;
-      a(tint, x, y + h * 0.5 - 1.3, -q, 6.8, h + 2.6, 5.15);
-      for (const j of [-1, 1]) {
-        a(roof, x, y + h + 0.39, -q + j * 1.48, 7.32, 0.21, 3.19, 0, j * 0.32);
-        a(0x41352d, x - 3.46, y + h - 1.2, -q + j * 1.28, 0.11, 1.14, 1.01);
-        a(0x364146, x + j * 1.72, y + h - 1.2, -q + 2.59, 1.05, 1.22, 0.08);
-      }
-    }
-  for (let i = 0; i < 14; i++) {
-    const q = 4334 + 7 * i + sin(7.92 * i) * 18,
-      x = 22 + 14 * sin(i * 3.79);
-    const s = 0.81 + random() * 0.43;
-    a(
-      i % 3 ? 0x286679 : 0xbb4127,
-      x,
-      level + 0.1,
-      -q,
-      s * 1.4,
-      0.59,
-      s * 3.55,
-      0,
-      0,
-      0,
-      ball,
-    );
-    a(0xe9c883, x, level + 0.31, -q, s * 1.27, 0.17, s * 3.1, 0, 0, 0, ball);
-    a(0x474432, x, level + 0.38, -q, s * 0.98, 0.09, s * 2.31, 0, 0, 0, ball);
-  }
-  b.finish();
 }

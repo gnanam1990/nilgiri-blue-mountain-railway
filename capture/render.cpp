@@ -305,6 +305,11 @@ struct Camera {
                        (.24f + .4f * flicker) * gold + .07f);
           color +=
               rgba{102.f, 79.f, 41.f, 0} * gold * gold * sat(flicker * 4 - 3);
+          if (f->s >= 4100) {
+            color = mix4(color, rgba{97, 110, 75, 0}, sm(col[0]) * .75f);
+            color += rgba{.95f, 1.f, .78f, 0} *
+                     (sin(col[1] * 3.7f + col[2] * 1.6f + f->t * .59f) * 3.4f);
+          }
           haze *= .49f;
         }
         color = mix4(color, fogColor, haze);
@@ -414,6 +419,12 @@ struct Camera {
         l = {1, 1, 1};
       if (b.flag == 5)
         l = l * 1.2f;
+      if (b.flag == 13) {
+        // The canopy already casts a baked penumbra on the terrain mesh.
+        const float direct = .39f * power * sat(d);
+        l = V{.865f + direct, .85f + direct * .86f, .87f + direct * .67f} *
+            light;
+      }
       if (b.flag == 7)
         l = l * 1.19f;
       if (foliage)
@@ -428,11 +439,15 @@ struct Camera {
       V co = albedo * l;
       a.clr = rgba{co.x * sqrtf(q.rgb.x), co.y * sqrtf(q.rgb.y),
                    co.z * sqrtf(q.rgb.z), 0};
-      if (g.v.size() == 98 && f->s > 4100) {
-        a.clr = rgba{.31, .46, .51, 0} * (1.01f + q.p.y * .00064f);
+      if (b.flag == 11 && f->s > 4100) {
+        // The lake vertex palette interpolates soil depth from shore to pool.
+        const float shallow = sat((q.rgb.x - .063f) * 5.5f);
+        a.clr = rgba{shallow, q.p.x * .17f, q.p.z * .23f, 0.f};
       }
       float fd = dist * f->fd;
       a.clr[3] = min(.94f, (fd * fd) / (1.f + fd * fd));
+      if (f->s > 4160)
+        a.clr[3] = max(a.clr[3], .99f * sm((dist - 146.f) / 116.f));
     }
     if (mask)
       return;
@@ -448,7 +463,7 @@ struct Camera {
       list.clear();
     float hf = W * .5f / focal, vf = H * .5f / focal;
     for (auto &b : batches) {
-      if (b.sector > -9000 && abs(b.sector - f->s) > 202)
+      if (b.sector > -9000 && abs(b.sector - f->s) > (f->s >= 4160 ? 310 : 202))
         continue;
       auto &g = geo[b.gid];
       int dy = b.dyn;
@@ -472,12 +487,13 @@ struct Camera {
         float r =
             g.radius * sqrtf(max({m.x.dot(m.x), m.y.dot(m.y), m.z.dot(m.z)}));
         if (z + r < .06f || abs(p.x) > hf * z + 1.7f * r ||
-            abs(p.y) > vf * z + 1.4f * r || z > 205 + r ||
-            r * focal < z * 1.22f)
+            abs(p.y) > vf * z + 1.4f * r ||
+            z > (f->s >= 4160 ? 300 : 205) + r || r * focal < z * 1.22f)
           continue;
-        if (g.v.size() > 500 && g.v.size() < 4000 && z > 26)
+        if (b.flag != 11 && g.v.size() > 500 && g.v.size() < 4000 && z > 26)
           continue;
-        if (b.flag == 2 && z > 148)
+        if (b.flag == 2 &&
+            z > (f->s >= 4160 ? 215 : (f->s > 2130 && f->s < 2471 ? 202 : 148)))
           continue;
         if (b.flag == 3 && p.len() < .5)
           continue;
@@ -493,6 +509,13 @@ struct Camera {
           if ((crest || bank) && (b.flag == 6 || m.y.len() > 3.5f))
             continue;
         }
+        // Match the fixed west-bank flight corridor in model.ts. Per-frame
+        // frustum clearance alone lets a crown enter at the lower edge.
+        if (outside && f->t >= 148 &&
+            (b.flag == 6 || (b.flag == 2 && m.y.len() > 3.5f)) &&
+            abs(m.t.z + 4235.f) < 55.f && m.t.x > -59.f &&
+            m.t.x < max(-39.f, -16.f + .35f * (m.t.z + 4200.f)))
+          continue;
         if (outside && b.dyn < 0 && b.sector > -9000 && g.v.size() < 4000) {
           // Keep the lens clear of the nearest row when tracking the pickers.
           if (f->t >= 97 && f->t < 107 && z < 2.4f && g.v.size() == 60)
@@ -576,12 +599,13 @@ struct Camera {
         for (int j = 0; j < step; j++)
           for (int i = 0; i < step; i++) {
             int k = (y + j) * W + x + i;
-            if (depth[k] > 0)
+            if (depth[k] > 0 && (f->s < 4160 || depth[k] > 1.f / 180.f))
               continue;
             float a = az + ux * i + uy * j,
                   h = (el + vx * i + vy * j) / 2.73f + .491f;
             float u = (a + turn) * .159155f + .5f;
             u -= floorf(u);
+            h = clamp(h, .002f, .998f);
             rgba c = unpack(sky.sample(.94f * u, h));
             if (u < .0638298f)
               c = mix4(unpack(sky.sample(.94f + .94f * u, h)), c,
@@ -591,11 +615,20 @@ struct Camera {
             if (ry > 0 && ry < 1) {
               rgba d = unpack(ridge.sample(abs(2 * (t - floorf(t)) - 1), ry));
               c = mix4(c, d * rgba{1.06, .97, .82, 1},
-                       d[3] / 255.f * sm(ry / .28f) * sm((1 - ry) / .08f) *
+                       d[3] / 255.f * sm(ry / .28f) * sm((1 - ry) / .15f) *
                            .91f);
             }
-            rgb[k] = pack(mix4(c, rgba{217, 216, 205, 0},
-                               sat(1 - abs(h - .5f) * 7) * .24f));
+            // Feather the polar caps and the downward horizon of high aerials.
+            c = mix4(c, rgba{171, 190, 201, 0}, sm((h - .865f) / .135f));
+            c = mix4(c, fogColor, sm((.148f - h) / .147f));
+            if (f->s > 4160)
+              c = mix4(c, fogColor, sm((.56f - h) / .09f));
+            c = mix4(c, rgba{217, 216, 205, 0},
+                     sat(1 - abs(h - .5f) * 7) * .24f);
+            // Dissolve distant geometry into the same atmospheric ray.
+            if (depth[k] > 0)
+              c = mix4(unpack(rgb[k]), c, sm((1.f / depth[k] - 180.f) / 70.f));
+            rgb[k] = pack(c);
           }
       }
   }
@@ -633,7 +666,7 @@ struct Camera {
     fogColor =
         rgba{sqrtf(f->fog.x), sqrtf(f->fog.y), sqrtf(f->fog.z), 1} * 273.f;
     if (f->t >= 148)
-      fogColor = rgba{242, 199, 153, 0};
+      fogColor = rgba{230, 198, 164, 0};
     fill(depth.begin(), depth.end(), 0.f);
     submit();
     grade();

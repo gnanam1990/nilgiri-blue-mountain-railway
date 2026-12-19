@@ -21,6 +21,13 @@ export function composeShot(t: number, s: number, cam: T.PerspectiveCamera) {
     target: T.Vector3,
     fov: number,
   ) => {
+    // Dolly positions use the track frame even when a model faces +Z.
+    if (car === cars[4]) {
+      pos.x *= -1;
+      pos.z *= -1;
+      target.x *= -1;
+      target.z *= -1;
+    }
     frame(car.localToWorld(pos), car.localToWorld(target), fov);
   };
   if (t >= 8 && t < 15) {
@@ -43,8 +50,8 @@ export function composeShot(t: number, s: number, cam: T.PerspectiveCamera) {
     const a = smooth((t - 30) / 9);
     follow(
       cars[4],
-      V(7.9 + 3.5 * a, 0.64 + 0.43 * a, 11.3 - 3.15 * a),
-      V(0, 2.21, -1.3),
+      V(13 + 1.8 * a, 0.76 + 0.54 * a, 5.2 - 9 * a),
+      V(0, 2.64, -1.36),
       42,
     );
   } else if (t >= 70 && t < 76) {
@@ -93,15 +100,15 @@ export function composeShot(t: number, s: number, cam: T.PerspectiveCamera) {
   } else if (t >= 148) {
     const a = smooth((t - 148) / 18),
       p = point(s - 14);
-    const target = p.clone().add(V(2 + a * 16, 1.5, 0));
+    const target = p.clone().add(V(2 + a * 19, 1.5 - 10 * a, 0));
     frame(
       p
         .clone()
         .add(
-          V(-7 - 28 * a, 13 + 37 * a + 7 * Math.sin(Math.PI * a), 46 + 26 * a),
+          V(-7 - 28 * a, 13 + 44 * a + 7 * Math.sin(Math.PI * a), 46 + 26 * a),
         ),
       target,
-      44 + 6 * a,
+      44 + 2 * a,
     );
   }
 }

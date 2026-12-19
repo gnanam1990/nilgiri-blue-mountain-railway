@@ -11,7 +11,17 @@ import {
   lamps,
   scene,
 } from "./model";
-import { trailing, pose, PI, rand as r, sin, cos, noise, point } from "./route";
+import {
+  trailing,
+  pose,
+  PI,
+  rand as r,
+  sin,
+  cos,
+  noise,
+  point,
+  railDistance,
+} from "./route";
 import { engine, instruments } from "./cockpit";
 import { paint, textures } from "./art";
 const blue = new T.MeshStandardMaterial({
@@ -30,6 +40,7 @@ const blue = new T.MeshStandardMaterial({
 export const cars: T.Group[] = [],
   wheels: T.Object3D[] = [],
   rod: T.Object3D[] = [],
+  engineLamp = new T.SpotLight(0xffe3b0, 0, 8, 0.62, 0.7, 1.6),
   lamp = new T.SpotLight(0xffdd9a, 0, 85, 0.42, 0.6, 1.35);
 export function train() {
   for (let m of [blue, cream]) {
@@ -147,6 +158,35 @@ export function train() {
             0,
             (k * PI) / 5,
           );
+        if (i === 4) {
+          // Fixed on the wheel. The crankpin and the coupling rod share a throw.
+          spokes.add(
+            "brass",
+            j * 0.067,
+            0,
+            0.18,
+            0.093,
+            0.14,
+            0.093,
+            0,
+            0,
+            PI / 2,
+            pole,
+          );
+          spokes.add(
+            "steel",
+            j * 0.128,
+            0,
+            0.18,
+            0.071,
+            0.04,
+            0.071,
+            0,
+            0,
+            PI / 2,
+            pole,
+          );
+        }
         spokes.finish();
       }
     }
@@ -268,6 +308,68 @@ export function train() {
       }
     } else {
       engine(o, b);
+      o.add(engineLamp, engineLamp.target);
+      engineLamp.position.set(0, 2.91, 3.92);
+      engineLamp.target.position.set(0, 2.48, 8.2);
+      // Rear cab window, rain hood and bunker strapping, visible downhill.
+      a(blue, 0, 2.82, -3.8, 2.34, 0.99, 0.08);
+      for (const side of [-1, 1]) {
+        a(gold, 0.59 * side, 2.89, -3.86, 0.72, 0.09, 0.72, 0, PI / 2, 0, pole);
+        a(
+          0x142629,
+          0.59 * side,
+          2.89,
+          -3.924,
+          0.615,
+          0.046,
+          0.615,
+          0,
+          PI / 2,
+          0,
+          pole,
+        );
+        a("steel", 0.98 * side, 1.49, -3.91, 0.065, 1.03, 0.045);
+        for (let k = 0; k < 5; k++)
+          a(
+            "brass",
+            0.98 * side,
+            1.07 + k * 0.211,
+            -3.95,
+            0.041,
+            0.041,
+            0.041,
+            0,
+            0,
+            0,
+            ball,
+          );
+        a(
+          0xb51e13,
+          0.95 * side,
+          2.04,
+          -3.99,
+          0.135,
+          0.13,
+          0.135,
+          0,
+          PI / 2,
+          0,
+          pole,
+        );
+      }
+      a(gold, 0, 1.995, -3.898, 2.32, 0.04, 0.04);
+      sign(
+        o,
+        ["X 37384"],
+        0,
+        1.55,
+        -3.93,
+        1.13,
+        0.376,
+        PI,
+        "#872315",
+        "#ffe6aa",
+      );
       a(blue, 0, 2.65, -1.51, 2.27, 1.37, 0.1);
       for (let side of [-1, 1]) {
         a(gold, side * 0.63, 2.85, -1.44, 0.72, 0.09, 0.72, 0, PI / 2, 0, pole);
@@ -424,7 +526,7 @@ function plume(seed: number) {
   });
 }
 const vapour = [plume(0), plume(82), plume(31)];
-const smoke = Array.from({ length: 32 }, (_, i) => {
+export const smoke = Array.from({ length: 32 }, (_, i) => {
   let o = new T.Sprite(
     new T.SpriteMaterial({
       map: vapour[i % 3],
@@ -437,32 +539,56 @@ const smoke = Array.from({ length: 32 }, (_, i) => {
   scene.add(o);
   return o;
 });
-export function roll(s, t, v) {
-  cars.forEach((o, i) => pose(o, trailing(s, 8.45 * i)));
-  wheels.forEach((o) => (o.rotation.x = -s / 0.37));
-  rod.forEach((o) => {
-    o.position.y = 0.38 + sin(s / 0.37) * 0.18;
-    o.position.z = 0.18 * cos(s / 0.37);
-  });
-  let p = cars[4].localToWorld(new T.Vector3(0, 3.8, 2.87));
+// The engine is the rear car. Its authored front is +Z, whereas each
+// coach uses -Z. A single turn of the complete assembly carries its lights,
+// buffers, wheels and gear onto the uphill heading, including on a gradient.
+export const chimney = new T.Vector3(0, 3.8, 2.87);
+const up = new T.Vector3(0, 1, 0);
+export function roll(s: number, t: number, v: number) {
+  cars.forEach((o, i) => pose(o, trailing(s, 8.45 * i), i === 4));
+  const angle = (railDistance(s) - railDistance(0)) / 0.37;
+  for (const w of wheels) {
+    const driver = w.parent === cars[4];
+    w.rotation.x = driver ? angle + (w.position.x > 0 ? PI / 2 : 0) : -angle;
+  }
+  for (const bar of rod) {
+    const theta = angle + (bar.position.x > 0 ? PI / 2 : 0);
+    bar.position.y = 0.37 - 0.18 * sin(theta);
+    bar.position.z = 0.18 * cos(theta);
+  }
+  const engine = cars[4];
+  const p = engine.localToWorld(chimney.clone());
+  const forward = engine.getWorldDirection(new T.Vector3());
+  const across = new T.Vector3().crossVectors(up, forward).normalize();
+  const horizontal = new T.Vector3().crossVectors(across, up);
+  const speed = Math.max(0, v);
+  // Integrate the curved wake in rail metres. The travel tangent at emission
+  // supplies the lateral offset around bends, and buoyancy is vertical.
+  const wakeLength = 3.7 + Math.min(18, speed * 1.82);
   smoke.forEach((o, i) => {
     const age = (t * 0.347 + i / smoke.length) % 1,
       q = age * age;
-    const distance = age * Math.min(19, v * 1.85);
-    const release = point(trailing(s, 36.66 + distance)).sub(
-      point(trailing(s, 36.66)),
+    const rise =
+      (1 - Math.exp(-age * 5.3)) * 3.36 +
+      age * (3.28 + sin(i * 4.3 + age * 5) * 0.66);
+    const metres = age * wakeLength;
+    const past = point(trailing(s, 33.8 + metres)).sub(engine.position);
+    const wind =
+      age * (1.28 + 0.66 * sin(t * 0.71) + 0.54 * sin(i * 7.96 + age * 4.2));
+    const side = wind + past.dot(across) * 0.64;
+    const behind = Math.max(
+      metres * 0.76,
+      -past.dot(horizontal),
+      (rise * Math.max(0, forward.y)) / forward.dot(horizontal) + age * 1.75,
     );
-    const crosswind = sin(i * 7.96 + t * 0.7) * age * 1.1;
-    o.position.copy(p).addScaledVector(release, 0.49);
-    o.position.x += crosswind + age * 3.8 + q * 2.55;
-    o.position.y +=
-      (1 - Math.exp(-age * 5.5)) * 3.95 +
-      age * 3.02 +
-      sin(i * 4.3 + age * 5) * age * 0.78;
-    o.position.z -= age * (v * 1.09 + 4.2) + q * 1.74;
-    const size = 1.14 + Math.pow(age, 0.81) * (9.85 + 1.38 * sin(i * 4.71));
-    o.scale.set(size * 1.31, size, 1);
-    o.material.opacity = 0.63 * (1 - age) ** 1.46;
+    o.position
+      .copy(p)
+      .addScaledVector(horizontal, -behind)
+      .addScaledVector(across, side)
+      .addScaledVector(up, rise);
+    const size = 0.73 + Math.pow(age, 0.84) * (8.25 + 1.13 * sin(i * 4.71));
+    o.scale.set(size * 1.18, size, 1);
+    o.material.opacity = 0.71 * (1 - age) ** 1.64;
     o.material.rotation = sin(i * 6.51) * 0.6 + t * 0.089;
   });
 }

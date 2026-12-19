@@ -1,10 +1,10 @@
-# Nilgiri: The Blue Mountain Railway · V4
+# Nilgiri: The Blue Mountain Railway · V5
 
 A single-player WebGL 2 railway journey through the Nilgiri hills of Tamil Nadu, made with TypeScript, Three.js, postprocessing and Vite. All visual assets ship locally. No backend, account or API key is required.
 
 ## Launch kit
 
-[Walkthrough](video/nilgiri-walkthrough.mp4) · [12-frame contact sheet](screenshots/walkthrough.jpg) · [Widescreen thumbnail](video/thumbnail.png) · [Square thumbnail](video/thumbnail-square.png) · [Launch copy](video/post.txt)
+[Walkthrough](video/nilgiri-walkthrough.mp4) · [12-frame contact sheet](screenshots/walkthrough.jpg) · [V4 and V5 at matching times](screenshots/changes.jpg) · [Widescreen thumbnail](video/thumbnail.png) · [Square thumbnail](video/thumbnail-square.png) · [Launch copy](video/post.txt)
 
 The 170-second film follows the same 60 Hz simulation as the tour. It includes an original score, synthesized morning birds and railway sounds, English PA announcements and burned-in subtitles. The tour starts at Mettupalayam and ends at Udhagamandalam. The movie and project files are outside the static site.
 
@@ -28,9 +28,9 @@ npm run build
 
 The repository includes both public/ and dist/. The download ZIP stores shared assets once in dist/ to reduce its size. The predev and prebuild npm scripts automatically populate public/ on the first source run. Keep dist/ intact until then. If you want to work on the assets before running Vite, use `node restore-assets.mjs` first.
 
-## The V4 edit
+## The V5 tour
 
-The camera now travels outside the coaches through the plains, tea country and Lovedale. Look for the flag at Mettupalayam, two passengers waving out of coach 103, the X-class working uphill from the downhill end, a tea pour at Hillgrove and pickers beside the line. The final ascent opens onto a wooded shore, boats and hillside homes on Ooty Lake. The camera holds over the lake through the end card. The V3 soundtrack and subtitle timings are unchanged.
+Watch the X-class on the low tracking shot at 00:34. The engine pushes from behind, with the chimney facing uphill toward the coaches. Steam drifts back over the cab as the line bends. At 01:47 the train curves past the hillside cottages at Coonoor. The camera follows the line through Lovedale and lifts over Ooty Lake at sunset. The V4 soundtrack, length and subtitle timings are unchanged.
 
 | Time | Picture |
 | --- | --- |
@@ -47,7 +47,9 @@ The camera now travels outside the coaches through the plains, tea country and L
 
 - The station master, vendor, tea workers and seated passengers use eight lit, transparent portraits. The station figures turn toward the viewer and have soft contact shadows. Two coach passengers have separate hand animation. The vendor and pickers use posed cutouts with subtle movement. The tea stream is part of the portrait.
 - The station boards use bundled Noto Sans Tamil and Noto Sans Devanagari fonts. Each line is fitted using ink bounds and appears in reading order on both sides. The generated [board sheet](screenshots/boards.png) shows all 12 signs.
-- The coach roof uses a curved extrusion with raised seams. The underframe has twin bogies, axle boxes, springs, drawgear and brake hoses. The engine is the last car uphill. Cars are spaced by track arc length, including on the rack section.
+- The coach roof uses a curved extrusion with raised seams. The underframe has twin bogies, axle boxes, springs, drawgear and brake hoses. The locomotive sits 33.8 m behind the lead coach, measured along the rail. Its local +Z axis follows the uphill tangent. The coaches travel along local −Z. Signed wheel angles use distance travelled divided by wheel radius. The two crankpins are a quarter turn apart.
+- The plume rises from the stack. Its trail samples the rail behind the engine, with crosswind perpendicular to the current heading. Buoyancy and wind are bounded so the centre of each puff stays at or behind the stack even on steep grades.
+- Ooty Lake fills the submerged triangles of the basin. Shallow margins, ripples and reeds soften the bank. Houses in Coonoor and Ooty have individually fitted stone plinths, textured plaster, windows and hipped tile roofs. A mixture of grass, dry needles and patches of earth breaks up the colour beneath the Lovedale pines.
 - The hills use distance-dependent haze, separate ridge motion, moving sunlight and drifting clouds. The tour dissolves between shots with a veil of mist. The score runs in a worker and is scheduled through Web Audio. The ride keeps independent environmental audio.
 - Eight portraits repeat across the route. The undercarriage animation is visual and the wheels do not simulate bearing forces or physical coupler loads.
 
@@ -97,13 +99,13 @@ The Playwright script saves the title screen, starts a ride, waits 20 seconds, p
 
 ## Source guide and limits
 
-- route.ts holds the stop tables, Catmull–Rom centreline, terrain function and rail-length lookup. world.ts creates the sectors, platforms, tunnels, bridges and vegetation.
+- route.ts holds the stop tables, Catmull–Rom centreline, terrain function and rail-length lookup. world.ts creates the sectors, platforms, tunnels, bridges and vegetation. lake.ts clips water to the terrain, cottages.ts places hillside homes and meadow.ts supplies the upland ground material.
 - model.ts, train.ts and cockpit.ts build the instanced scenery, rolling stock, gauges and cab controls. art.ts loads the KTX2 surface maps and compact scan geometry. effects.ts provides the layered horizon and light shafts. grade.ts handles the final colour balance, grain and tour-only lens dirt on High and Ultra.
 - main.ts manages the ride cameras, rendering, timing, input, collection and UI. cinema.ts composes the tracking and aerial shots. score.ts holds the edit points and an independent audio timeline. audio.ts synthesizes sounds with Web Audio. Speech synthesis uses available system voices. Tamil speech requires a ta-IN voice and is skipped when unavailable. The two Indic fonts for station signs load from the site before canvas drawing.
 - The geography is an artistic reconstruction built around the station sequence. It has ten tunnel passages and nine principal viaducts. Counts in historical facts refer to the real line. Terrain, buildings, trees, people and wildlife use simplified models and cutouts. Station walking is limited to the platform corridor. Mist and shafts use translucent layers. No surveyed terrain, train physics validation or pixel-level photorealism is claimed. Some vegetation, rail and terrain intersections can occur on sharp bends.
 - See CREDITS.md for asset links and licensing.
 
-Additional checks are available with `node route-test.mjs` on Node 24, and `node mobile-test.mjs` against the same server as the main smoke test. The first checks the platform tangents and coupler spacing along the entire line. The second checks a portrait touch layout, rain, stepping off at Hillgrove, photo mode and the tour transition.
+Additional checks are available with `node route-test.mjs` on Node 24, and `node mobile-test.mjs` against the same server as the main smoke test. The first checks platform tangents, uphill engine and coach orientation, and coupler spacing along the entire line. The second checks a portrait touch layout, rain, stepping off at Hillgrove, photo mode and the tour transition.
 
 
 ## Reproducing the film
@@ -121,11 +123,18 @@ npm ci
 npm run build
 npm run film:audio
 npm run film:prepare
+npm run film:direction
+npm run film:terrain
 npm run film:encode
 npm run film:check
 npm run film:sheet
 npm run film:visibility
 ```
+
+Two tests read the exported data before encoding.
+
+- `film:direction` checks all 10,200 frames against the increasing-distance tangent. It measures the order and orientation of the locomotive, stack, cab and lamp, the positions of all 32 steam centres, 40 wheel angles and eight crankpin positions per frame. The test allows 1 mm for single-precision coordinates. The [per-shot measurements](screenshots/direction.csv) include the largest signed forward projection in metres. A negative value means behind the chimney. The test measures centres in 3D, so the outer edges of drifting steam can still overlap the train in projection.
+- `film:terrain` checks house walls against plinths, samples each foundation perimeter at intervals below 20 cm and checks every exposed lake edge against the ground mesh. It fails if an edge leaves the contour by 1 mm or more.
 
 The native renderer writes a frame-by-frame visibility report in `work/coverage.csv`. For each frame it records the largest share taken by one opaque foreground prop, foliage instance, sign, architectural element or cab post within 48 m. The report samples the depth-tested image on a 480 × 270 grid before mist dissolves and titles. It excludes the train and people, the surrounding terrain, water, tunnel lining, station paving and translucent effects. This is a screening tool for obstructions. It measures individual rendered pieces and cannot establish the combined area of a group of objects. The visibility command checks for missing frames and flags measurements over 10%. See the [shot-by-shot results](screenshots/visibility.csv) alongside the MP4 and the contact sheet.
 

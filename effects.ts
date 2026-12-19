@@ -64,6 +64,8 @@ const uniforms: any = {
   offset: { value: 0 },
   turn: { value: 0 },
   seconds: { value: 0 },
+  lakeHaze: { value: 0 },
+  airColor: { value: new T.Color() },
   sunDir: { value: new T.Vector3() },
 };
 for (let i = 0; i < 8; i++) uniforms["p" + i] = { value: null };
@@ -78,12 +80,14 @@ const dome = new T.Mesh(
  varying vec3 dir;
  uniform sampler2D p0,p1,p2,p3,p4,p5,p6,p7;
  uniform float biome,sunset,day,rain,offset,turn,seconds;
- uniform vec3 sunDir;
+ uniform vec3 sunDir,airColor;
+ uniform float lakeHaze;
 // Fade the outer 6% of the generated panorama over the opposite end.
 // The blend stays away from the solar disc.
 vec3 samplePlate(sampler2D image, vec2 uv){
  const float width=.06;
  float x=fract(uv.x)*(1.-width);
+ uv.y=clamp(uv.y,.002,.998);
  vec3 mainPlate=textureLod(image,vec2(x,uv.y),.28).rgb;
  if(x<width){
    vec3 seam=textureLod(image,vec2(x+1.-width,uv.y),.28).rgb;
@@ -102,7 +106,7 @@ vec3 samplePlate(sampler2D image, vec2 uv){
   float lateral=az*.318309886+offset;
   float ry=(uv.y-.505)*4.28+.725;
   vec4 ridge=texture2D(nearMap,vec2(abs(2.*fract(lateral)-1.),clamp(ry,0.,1.)));
-  float coverage=ridge.a*smoothstep(.0,.28,ry)*(1.-smoothstep(.92,1.,ry));
+  float coverage=ridge.a*smoothstep(.0,.28,ry)*(1.-smoothstep(.855,1.,ry));
   vec3 nearColor=ridge.rgb*mix(vec3(1.),vec3(1.25,.95,.64),sunset);
   nearColor=mix(nearColor,mix(vec3(.46,.56,.63),vec3(.44,.40,.32),sunset),.063);
   float cloudPatch=sin(az*9.+seconds*.086+ry*3.3)+.55*sin(az*16.-seconds*.137-ry*7.2);
@@ -120,6 +124,9 @@ vec3 samplePlate(sampler2D image, vec2 uv){
   vec2 uv=vec2(u,elev/2.73+.491);
   vec3 c=landscape(p0,p1,p2,p3,uv,az);
   if(biome>.001)c=mix(c,landscape(p4,p5,p6,p7,uv,az),biome);
+  // Fade both polar caps before the repeating spherical lookup can fold.
+  c=mix(c,vec3(.43,.55,.635)*day,smoothstep(.865,1.,uv.y));
+  c=mix(c,vec3(.345,.393,.306)*day,1.-smoothstep(.002,.15,uv.y));
   float dotSun=max(dot(d,sunDir),.0);
   // Integrate a single atmospheric path using Rayleigh extinction and
   // Henyey-Greenstein forward scattering for the low, humid Nilgiri air.
@@ -133,6 +140,7 @@ vec3 samplePlate(sampler2D image, vec2 uv){
   float gray=dot(c,vec3(.27,.62,.11));
   c=mix(c,vec3(.76,.88,1.)*(gray*.47+day*.10),.73*rain);
   c=mix(c,c*vec3(.73,.91,1.13),.81*(1.-smoothstep(.25,.75,gray)));
+  c=mix(c,airColor,lakeHaze*(1.-smoothstep(-.085,.18,d.y)));
   gl_FragColor=vec4(c,1.);
   #include <tonemapping_fragment>
   #include <colorspace_fragment>
@@ -192,6 +200,8 @@ export function ranges(
     uniforms["p" + k].value = first[k];
     uniforms["p" + (4 + k)].value = second[k];
   }
+  uniforms.lakeHaze.value = T.MathUtils.smoothstep(s, 4150, 4240);
+  uniforms.airColor.value.copy(scene.fog.color);
   uniforms.seconds.value = seconds;
   uniforms.biome.value = a;
   uniforms.sunset.value = gold;

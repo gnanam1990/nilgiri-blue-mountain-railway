@@ -2,7 +2,7 @@
 // This module is loaded only by the local offline capture client.
 import * as T from "three";
 import { scene, foliage, plane } from "../model";
-import { cars, wheels, rod } from "../train";
+import { cars, wheels, rod, smoke, engineLamp } from "../train";
 import { cards } from "../world";
 import { textures } from "../art";
 import { maps } from "../effects";
@@ -13,7 +13,14 @@ export async function exportFilm(renderer, cam, sun, fog, advance) {
   };
   const geometry = [],
     images = [],
-    moving: any[] = [...cars, ...wheels, ...rod];
+    moving: any[] = [
+      ...cars,
+      ...wheels,
+      ...rod,
+      ...smoke,
+      engineLamp,
+      engineLamp.target,
+    ];
   const id = (a, x) => {
     if (!x) return -1;
     if (!a.includes(x)) a.push(x);
@@ -38,27 +45,29 @@ export async function exportFilm(renderer, cam, sun, fog, advance) {
     const m = o.material,
       map = m.map;
     const key = Object.keys(textures).find((k) => textures[k] === map);
-    const flag = o.name
-      ? 3
-      : o.isSprite
-        ? 4
-        : foliage.includes(m)
-          ? 2
-          : key === "gravel"
-            ? 5
-            : key === "bark"
-              ? 6
-              : key === "masonry"
-                ? 7
-                : m.isMeshBasicMaterial
-                  ? 8
-                  : map?.isCanvasTexture
-                    ? 9
-                    : key === "moss" && !o.isInstancedMesh
-                      ? 12
-                      : key === "stone"
-                        ? 10
-                        : 0;
+    const flag =
+      m.userData.film ??
+      (o.name
+        ? 3
+        : o.isSprite
+          ? 4
+          : foliage.includes(m)
+            ? 2
+            : key === "gravel"
+              ? 5
+              : key === "bark"
+                ? 6
+                : key === "masonry"
+                  ? 7
+                  : m.isMeshBasicMaterial
+                    ? 8
+                    : map?.isCanvasTexture
+                      ? 9
+                      : key === "moss" && !o.isInstancedMesh
+                        ? 12
+                        : key === "stone"
+                          ? 10
+                          : 0);
     const amount = o.isInstancedMesh ? o.instanceMatrix.count : 1;
     const instances = new Float32Array(amount * 19);
     const dynamic = moving.includes(o.parent) ? o.parent : null;

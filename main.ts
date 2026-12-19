@@ -19,7 +19,7 @@ import {
 import { chai, terrainAssets, world, view, cards, stops } from "./world";
 import { load } from "./art";
 import { sight, cutaway, grow, wind, scene, lamps } from "./model";
-import { train, cars, lamp, roll } from "./train";
+import { train, cars, lamp, engineLamp, roll } from "./train";
 import {
   trailing,
   names,
@@ -292,6 +292,7 @@ if (!context) {
       inside * 0.06 +
       max(0, 6 - cam.position.y + point(s).y) * 0.00014;
     lamps.emissiveIntensity = 2 + 4 * (1 - day);
+    engineLamp.intensity = 0.36 + 1.12 * max(inside, 1 - day);
     lamp.intensity = 3 + 570 * max(inside, 1 - day);
     rainMesh.visible = rain && !inside;
     rainMesh.position.copy(cam.position);
@@ -299,7 +300,7 @@ if (!context) {
     $("drops").hidden = !(rain && camera === 1 && !walking);
     sparks.visible = inside > 0.1 && v > 1;
     sparks.position.copy(
-      cars[0].localToWorld(new T.Vector3(0.53, 0.15, (t * 8) % 1)),
+      cars[4].localToWorld(new T.Vector3(0.53, 0.15, 1.75 - ((t * 8) % 1))),
     );
     wind.value = t * 1.54;
   }

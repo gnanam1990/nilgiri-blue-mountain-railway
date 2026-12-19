@@ -1,9 +1,12 @@
 // Run with Node 24, which can load erasable TypeScript directly.
 import assert from "node:assert/strict";
+import { Object3D, Vector3 } from "three";
 import {
   alt,
   km,
   point,
+  pose,
+  railDistance,
   names,
   trailing,
   tunnels,
@@ -25,8 +28,21 @@ for (let i = 0; i < names.length; i++) {
   assert.ok(Math.abs(a.y - b.y) < 0.0001, names[i]);
   assert.ok(Math.abs(yaw(s) - yaw(s - 32)) < 0.0001, names[i]);
 }
+const loco = new Object3D(),
+  coach = new Object3D();
 let gap = 0;
 for (let s = 0; s <= 4400; s += 0.5) {
+  // Test the entire live route, including gradients omitted by the film.
+  const e = trailing(s, 33.8);
+  assert.ok(Math.abs(railDistance(s) - railDistance(e) - 33.8) < 1e-6);
+  pose(loco, e, true);
+  pose(coach, e);
+  const tangent = point(e + 0.5)
+    .sub(point(e - 0.5))
+    .normalize();
+  assert.ok(loco.getWorldDirection(new Vector3()).dot(tangent) > 0.999999);
+  assert.ok(coach.getWorldDirection(new Vector3()).dot(tangent) < -0.999999);
+  assert.ok(loco.localToWorld(new Vector3(0, 1, 0)).sub(loco.position).y > 0.9);
   const p = point(s);
   assert.ok(Number.isFinite(p.x + p.y + p.z));
   const d = p.distanceTo(point(trailing(s, 8.45)));

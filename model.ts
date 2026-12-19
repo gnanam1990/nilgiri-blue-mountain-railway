@@ -112,7 +112,10 @@ if(cutaway > 1.5) {
   vec2 bank = instanceMatrix[3].xz;
   bool crest = abs(bank.y+447.5)<2. && abs(bank.x+38.)<2.;
   bool ravine = abs(bank.y+609.)<17. && abs(bank.x+21.)<13.;
-  if(crest || ravine) transformed *= .0001;
+  // Keep the entire lift above the west bank clear of crossing crowns.
+  bool westBank = sight.z < -4160. && abs(bank.y+4235.) < 55.
+                && bank.x > -59. && bank.x < max(-39.,-16. + .35*(bank.y+4200.));
+  if(crest || ravine || westBank) transformed *= .0001;
 }
 `;
 export const sight = { value: new T.Vector3() },

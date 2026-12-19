@@ -95,11 +95,20 @@ export function point(s: number) {
 export function yaw(s) {
   return -Math.atan(point(s + 0.5).x - point(s - 0.5).x);
 }
-export function pose(o: T.Object3D, s: number) {
+export function pose(o: T.Object3D, s: number, turn = false) {
   o.position.copy(point(s));
-  o.rotation.order = "YXZ";
-  o.rotation.y = yaw(s);
-  o.rotation.x = Math.atan((point(s + 0.5).y - point(s - 0.5).y) * cos(yaw(s)));
+  const direction = yaw(s);
+  const incline = Math.atan(
+    (point(s + 0.5).y - point(s - 0.5).y) * cos(direction),
+  );
+  // Equivalent to post-multiplying the pitched track frame by Ry(π).
+  // Explicit Euler components avoid accumulating rotations on repeated seeks.
+  o.rotation.set(
+    turn ? -incline : incline,
+    direction + (turn ? PI : 0),
+    0,
+    "YXZ",
+  );
 }
 export const tunnels = [
   520, 900, 1080, 1300, 1680, 1900, 2070, 2510, 2960, 3670,
@@ -111,6 +120,19 @@ export const station = (s: number) =>
   abs(s + 15 - 400 * Math.round((s + 15) / 400));
 export const sat = (x: number) => max(0, min(1, x));
 export const smooth = (x: number) => sat(x) ** 2 * (3 - 2 * sat(x));
+// Absolute coordinates keep both lake banks independent of the railway bends.
+export const lakeLevel = point(4400).y - 8.8;
+export function lakeContour(s: number, x: number) {
+  const q = s - 4370;
+  const mid = 43 + 5.5 * sin(q * 0.042) + 3.3 * sin(q * 0.085);
+  return (
+    Math.hypot(x - mid, q * 0.325) -
+    39.2 +
+    4 * noise(x / 22, s / 27) +
+    1.8 * noise(x / 9, s / 11) +
+    0.6 * noise(x / 3, s / 4)
+  );
+}
 export function land(
   s: number,
   x: number,
@@ -137,12 +159,26 @@ export function land(
     0.36 *
     g *
     (1 - smooth((a - 24) / 50));
-  h -= smooth((62 - b) / 32) * (32 + 15 * g) * (1 - smooth(a / 100));
-  h += smooth((26 - t) / 6) * max(0, 19 - a * 0.33);
-  if (s > 4200 && d > 12)
-    h =
-      h * (1 - smooth((d - 12) / 35)) +
-      (-12 - (s - 4400) * 0.001) * smooth((d - 12) / 35);
+  // Erode the far bank of the long estate viaduct away from the rail.
+  const shoulderErosion =
+    smooth((s - 2220) / 32) *
+    (1 - smooth((s - 2281) / 38)) *
+    smooth((a - 3) / 26);
+  const gullies =
+    shoulderErosion *
+    (18 + noise(x / 18, s / 20) * 13 + noise(x / 4, s / 5) * 2.4);
+  h -=
+    smooth((62 + gullies - b) / (32 + gullies)) *
+    (32 + 15 * g) *
+    (1 - smooth(a / 100));
+  // Taper the portal mound into a rounded spur beyond the tunnel bore.
+  const portal = smooth((26 - t) / 6);
+  const town = smooth((s - 2240) / 90) * (1 - smooth((s - 2580) / 72));
+  const spur = smooth((57 - t) / 47) * (1 - smooth((a - 5) / 45));
+  const rim = smooth((a - 3) / 10);
+  h +=
+    (1 - town) * portal * max(0, 19 - a * 0.33) +
+    town * (8 * portal * (1 - rim) + 11 * spur * rim);
   // A shared falloff keeps rails, structures and foliage on the same surface.
   const estate = smooth((s - 1480) / 230) * (1 - smooth((s - 3900) / 225));
   const shoulder = smooth((a - 10) / 31);
@@ -150,7 +186,33 @@ export function land(
   h -= max(0, h) * shoulder * (0.53 + estate * 0.39);
   h -= cut * cut * 56 + max(0, a - 83) * 1.7;
   if (s < 410) h -= max(0, h) * smooth((d - 4) / 15) * 0.73;
-  return p.y - 0.36 + h;
+  // A continuous, gently irregular shoulder for the town and its gardens.
+  const suburb = max(town, smooth((s - 4150) / 90));
+  if (suburb > 0 && d < -13) {
+    const shoulderRise =
+      max(0, -d - 15) * 0.235 +
+      noise(x / 29, s / 31) * 3.6 +
+      noise(x / 9, s / 12) * 0.92 +
+      noise(x / 3, s / 3) * 0.16;
+    const k = suburb * smooth((-d - 13) / 17);
+    h += (shoulderRise - h) * k;
+    h -= suburb * max(0, -d - 96) ** 1.4 * 0.285;
+  }
+  let y = p.y - 0.36 + h;
+  if (s > 4140 && d > 11.5) {
+    const edge = lakeContour(s, x);
+    const depth = lakeLevel + Math.max(-6.5, edge * 0.38);
+    const foothill = smooth(edge / 33);
+    const bank =
+      depth +
+      foothill *
+        (noise(x / 65, s / 51) * 10 +
+          noise(x / 17, s / 12) * 2.8 +
+          noise(x / 4, s / 5) * 0.54);
+    const blend = smooth((s - 4140) / 65) * smooth((d - 11.5) / 13.5);
+    y += (bank - y) * blend;
+  }
+  return y;
 }
 // Accumulate physical rail length so couplers stay together through bends.
 const distance = [0];
@@ -158,6 +220,11 @@ for (let i = 1; i <= 47000; i++)
   distance.push(
     distance[i - 1] + point(i / 10 - 150).distanceTo(point((i - 1) / 10 - 150)),
   );
+export function railDistance(s: number) {
+  const index = (s + 150) * 10,
+    i = Math.floor(index);
+  return distance[i] + (index - i) * (distance[i + 1] - distance[i]);
+}
 export function trailing(s: number, metres: number) {
   let pos = (s + 150) * 10,
     j = Math.floor(pos),

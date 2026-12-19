@@ -1,8 +1,8 @@
-# Nilgiri V4 credits
+# Nilgiri V5 credits
 
 ## Original artwork
 
-The title illustration, 15 equirectangular environment plates, five ridge layers, six botanical cutouts (palms, broadleaf, banana, silver oak, eucalyptus and clipped tea), steam plume and weathered bridge facing were generated for Nilgiri with OpenAI image generation. The artwork illustrates the route and was not made from a survey. V4 uses three procedurally generated density maps for the locomotive plume. The route geometry, rolling stock, gauge faces, structures, light, rain, procedural mist and synthesized audio were authored for this project.
+The title illustration, 15 equirectangular environment plates, five ridge layers, six botanical cutouts (palms, broadleaf, banana, silver oak, eucalyptus and clipped tea), steam plume and weathered bridge facing were generated for Nilgiri with OpenAI image generation. The artwork illustrates the route and was not made from a survey. The moving plume uses three procedural density maps. The window and plaster patterns, tile roofs, lake ripples, shallow water colours and upland grass with pine litter are generated locally. The new materials reuse the stone and ground scans listed below. The route geometry, rolling stock, gauge faces, structures, light, rain, procedural mist and synthesized audio were authored for this project.
 
 ## Downloaded art
 

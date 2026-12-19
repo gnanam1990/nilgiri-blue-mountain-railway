@@ -1,6 +1,6 @@
 {
   "name": "nilgiri-blue-mountain-railway",
-  "version": "4.0.0",
+  "version": "5.0.0",
   "description": "A real-time mountain railway journey",
   "scripts": {
     "test": "node smoke.mjs",
@@ -18,7 +18,9 @@
     "film:encode": "bash capture/encode.sh && bash capture/mux.sh",
     "film:sheet": "bash capture/contact-sheet.sh",
     "film:visibility": "node capture/visibility.mjs",
-    "film:thumbs": "node capture/thumbnail.mjs"
+    "film:thumbs": "node capture/thumbnail.mjs",
+    "film:direction": "node capture/direction.mjs",
+    "film:terrain": "node capture/terrain.mjs"
   },
   "keywords": [],
   "author": "",
