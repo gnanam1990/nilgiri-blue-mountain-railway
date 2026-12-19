@@ -1,8 +1,8 @@
-# Nilgiri V3 credits
+# Nilgiri V4 credits
 
 ## Original artwork
 
-The title illustration, 15 equirectangular environment plates, five ridge layers, six botanical cutouts (palms, broadleaf, banana, silver oak, eucalyptus and clipped tea), steam plume and weathered bridge facing were generated for Nilgiri with OpenAI image generation. The artwork illustrates the route and was not made from a survey. The route geometry, rolling stock, gauge faces, structures, light, rain, procedural mist and synthesized audio were authored for this project.
+The title illustration, 15 equirectangular environment plates, five ridge layers, six botanical cutouts (palms, broadleaf, banana, silver oak, eucalyptus and clipped tea), steam plume and weathered bridge facing were generated for Nilgiri with OpenAI image generation. The artwork illustrates the route and was not made from a survey. V4 uses three procedurally generated density maps for the locomotive plume. The route geometry, rolling stock, gauge faces, structures, light, rain, procedural mist and synthesized audio were authored for this project.
 
 ## Downloaded art
 
@@ -41,9 +41,9 @@ Three.js and Vite use MIT licenses. Postprocessing uses Zlib. TypeScript and Pla
 
 [UNESCO World Heritage Centre, Mountain Railways of India](https://whc.unesco.org/en/list/944/). Infrastructure counts on postcards describe the real line. The ride uses compressed geography.
 
-## V3 characters and typography
+## Characters and typography
 
-Six transparent portraits were generated for the project using OpenAI image generation. The station master, tea vendor, two tea pluckers and two coach passengers are fictional. Their cutouts are in `public/people` and `dist/people`. Noto Sans Tamil Bold and Noto Sans Devanagari Bold are distributed under the SIL Open Font License 1.1. The full notice and terms are in `licenses/Noto.txt`.
+Eight transparent portraits were generated for the project using OpenAI image generation. The station master, tea vendor, two tea pluckers and four coach passengers are fictional. Their cutouts are in `public/people` and `dist/people`. Noto Sans Tamil Bold and Noto Sans Devanagari Bold are distributed under the SIL Open Font License 1.1. The full notice and terms are in `licenses/Noto.txt`.
 
 ## Film and sound
 

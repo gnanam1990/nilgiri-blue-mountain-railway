@@ -11,9 +11,9 @@ import {
   lamps,
   scene,
 } from "./model";
-import { trailing, pose, PI, rand as r, sin, cos } from "./route";
+import { trailing, pose, PI, rand as r, sin, cos, noise, point } from "./route";
 import { engine, instruments } from "./cockpit";
-import { cloud, textures } from "./art";
+import { paint, textures } from "./art";
 const blue = new T.MeshStandardMaterial({
     color: 0x074583,
     roughness: 0.38,
@@ -49,7 +49,6 @@ export function train() {
     };
   }
 
-  for (let particle of smoke) particle.material.map = textures.steam;
   for (let i = 0; i < 5; i++) {
     let o = group(),
       b = new Batch(o),
@@ -228,15 +227,24 @@ export function train() {
         for (let k = -3; k <= 3; k += 2) {
           a("wood", j * 0.69, 1.18, k, 1, 0.13, 0.65);
           a("wood", j * 0.69, 1.47, k + 0.28, 1, 0.64, 0.09);
-          if (i !== 0 && !(i === 1 && j === 1 && k === 1))
-            person(
-              b,
-              j * 0.934,
-              1.92,
-              k + 0.43,
-              r() > 0.48 ? "woman" : "man",
-              j,
-            );
+          if (i !== 0 && !(i === 1 && j === 1 && k === 1)) {
+            const normal = r() > 0.48 ? "woman" : "man";
+            const key =
+              i === 2 && j === 1 && k === -1
+                ? "wave"
+                : i === 2 && j === 1 && k === 1
+                  ? "hello"
+                  : normal;
+            if (!(i === 2 && j === -1 && Math.abs(k) === 1))
+              person(
+                b,
+                j * (i === 2 ? 1.018 : 0.934),
+                1.927,
+                k + 0.475,
+                key,
+                j,
+              );
+          }
         }
         sign(
           o,
@@ -391,14 +399,39 @@ export function train() {
     b.finish();
   }
 }
-const smoke = Array.from({ length: 21 }, (_, i) => {
+// A soft optical-depth profile from several octaves of density. Each puff
+// carries the position where it was released instead of following the chimney.
+function plume(seed: number) {
+  return paint(192, 192, (c) => {
+    const a = c.createImageData(192, 192);
+    for (let j = 0; j < 192; j++)
+      for (let i = 0; i < 192; i++) {
+        const x = i / 96 - 1,
+          y = j / 96 - 1;
+        let cloud = 0;
+        for (let k = 1; k <= 16; k *= 2)
+          cloud += noise(seed + x * k * 2.85, y * k * 2.85) / k;
+        const d = Math.min(
+          1,
+          Math.max(0, 1 - Math.hypot(x, y) + cloud * 0.135),
+        );
+        const alpha =
+          Math.sin(d * 1.57) ** 2 * Math.max(0.0, 1 - x * x - y * y);
+        const l = Math.min(255, 220 - 32 * y + 22 * cloud);
+        a.data.set([l, l * 0.987, l * 0.955, alpha * 253], (i + j * 192) * 4);
+      }
+    c.putImageData(a, 0, 0);
+  });
+}
+const vapour = [plume(0), plume(82), plume(31)];
+const smoke = Array.from({ length: 32 }, (_, i) => {
   let o = new T.Sprite(
     new T.SpriteMaterial({
-      map: cloud,
+      map: vapour[i % 3],
       transparent: true,
       depthWrite: false,
-      color: i % 6 ? 0xffecd3 : 0xb0b1b5,
-      rotation: r() * 2.05 - 0.86,
+      color: i % 5 === 0 ? 0xced0ce : 0xfff8eb,
+      rotation: i < 21 ? r() * 2.05 - 0.86 : i * 0.94,
     }),
   );
   scene.add(o);
@@ -413,19 +446,23 @@ export function roll(s, t, v) {
   });
   let p = cars[4].localToWorld(new T.Vector3(0, 3.8, 2.87));
   smoke.forEach((o, i) => {
-    let u = (t * 0.23 + i / 21) % 1,
-      h = Math.pow(u, 0.62) * (5.44 + v * 0.21) + sin(i * 125.7) * u * 1.22,
-      w = 1.07 + u * (8 + 3 * sin(i * 7.24));
-    o.position
-      .copy(p)
-      .add(
-        new T.Vector3(
-          sin(i * 675) * u * 2.5 + u * 1.48,
-          h,
-          -u * (3 + v * 1.45) + cos(i * 45) * u * 2,
-        ),
-      );
-    o.scale.set(w * 1.28, w, 1);
-    o.material.opacity = Math.pow(1 - u, 0.68) * 0.92;
+    const age = (t * 0.347 + i / smoke.length) % 1,
+      q = age * age;
+    const distance = age * Math.min(19, v * 1.85);
+    const release = point(trailing(s, 36.66 + distance)).sub(
+      point(trailing(s, 36.66)),
+    );
+    const crosswind = sin(i * 7.96 + t * 0.7) * age * 1.1;
+    o.position.copy(p).addScaledVector(release, 0.49);
+    o.position.x += crosswind + age * 3.8 + q * 2.55;
+    o.position.y +=
+      (1 - Math.exp(-age * 5.5)) * 3.95 +
+      age * 3.02 +
+      sin(i * 4.3 + age * 5) * age * 0.78;
+    o.position.z -= age * (v * 1.09 + 4.2) + q * 1.74;
+    const size = 1.14 + Math.pow(age, 0.81) * (9.85 + 1.38 * sin(i * 4.71));
+    o.scale.set(size * 1.31, size, 1);
+    o.material.opacity = 0.63 * (1 - age) ** 1.46;
+    o.material.rotation = sin(i * 6.51) * 0.6 + t * 0.089;
   });
 }

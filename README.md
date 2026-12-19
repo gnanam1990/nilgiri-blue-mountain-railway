@@ -1,10 +1,10 @@
-# Nilgiri: The Blue Mountain Railway · V3
+# Nilgiri: The Blue Mountain Railway · V4
 
 A single-player WebGL 2 railway journey through the Nilgiri hills of Tamil Nadu, made with TypeScript, Three.js, postprocessing and Vite. All visual assets ship locally. No backend, account or API key is required.
 
 ## Launch kit
 
-[Walkthrough](video/nilgiri-walkthrough.mp4) · [Widescreen thumbnail](video/thumbnail.png) · [Square thumbnail](video/thumbnail-square.png) · [Launch copy](video/post.txt)
+[Walkthrough](video/nilgiri-walkthrough.mp4) · [12-frame contact sheet](screenshots/walkthrough.jpg) · [Widescreen thumbnail](video/thumbnail.png) · [Square thumbnail](video/thumbnail-square.png) · [Launch copy](video/post.txt)
 
 The 170-second film follows the same 60 Hz simulation as the tour. It includes an original score, synthesized morning birds and railway sounds, English PA announcements and burned-in subtitles. The tour starts at Mettupalayam and ends at Udhagamandalam. The movie and project files are outside the static site.
 
@@ -28,19 +28,34 @@ npm run build
 
 The repository includes both public/ and dist/. The download ZIP stores shared assets once in dist/ to reduce its size. The predev and prebuild npm scripts automatically populate public/ on the first source run. Keep dist/ intact until then. If you want to work on the assets before running Vite, use `node restore-assets.mjs` first.
 
-## V3 details
+## The V4 edit
 
-- The station master, vendor, tea workers and seated passengers use six lit, transparent portraits. The station figures turn toward the viewer and have soft contact shadows. The passengers turn within the limits of the carriage windows.
+The camera now travels outside the coaches through the plains, tea country and Lovedale. Look for the flag at Mettupalayam, two passengers waving out of coach 103, the X-class working uphill from the downhill end, a tea pour at Hillgrove and pickers beside the line. The final ascent opens onto a wooded shore, boats and hillside homes on Ooty Lake. The camera holds over the lake through the end card. The V3 soundtrack and subtitle timings are unchanged.
+
+| Time | Picture |
+| --- | --- |
+| 00:00–00:24 | Departure, plains and the waving passengers |
+| 00:24–00:39 | Cab and low rack climb |
+| 00:39–01:10 | Waterfall viaduct and tunnel exit |
+| 01:10–01:16 | Hillgrove tea stall |
+| 01:16–01:47 | Tea terraces, viaduct and pickers |
+| 01:47–02:08 | Coonoor approach and station |
+| 02:08–02:28 | Lovedale and the pine forest |
+| 02:28–02:50 | Ooty Lake reveal and credits |
+
+## Scene details
+
+- The station master, vendor, tea workers and seated passengers use eight lit, transparent portraits. The station figures turn toward the viewer and have soft contact shadows. Two coach passengers have separate hand animation. The vendor and pickers use posed cutouts with subtle movement. The tea stream is part of the portrait.
 - The station boards use bundled Noto Sans Tamil and Noto Sans Devanagari fonts. Each line is fitted using ink bounds and appears in reading order on both sides. The generated [board sheet](screenshots/boards.png) shows all 12 signs.
 - The coach roof uses a curved extrusion with raised seams. The underframe has twin bogies, axle boxes, springs, drawgear and brake hoses. The engine is the last car uphill. Cars are spaced by track arc length, including on the rack section.
 - The hills use distance-dependent haze, separate ridge motion, moving sunlight and drifting clouds. The tour dissolves between shots with a veil of mist. The score runs in a worker and is scheduled through Web Audio. The ride keeps independent environmental audio.
-- Six portraits repeat across the route. The undercarriage animation is visual and the wheels do not simulate bearing forces or physical coupler loads.
+- Eight portraits repeat across the route. The undercarriage animation is visual and the wheels do not simulate bearing forces or physical coupler loads.
 
 ## Scenery
 
 The five landscape sets are Mettupalayam, the forested escarpment, tea country, Coonoor and the Ooty downs. Each uses three 2:1 environment plates and a separate closer ridge. A shader blends daylight, golden hour and moonlight, grades the sky during rain and applies Rayleigh and Mie scattering. The plates are generated artwork. The hero image used for the menu stays outside the simulation.
 
-The app requests sky textures by route sector. It defers the two 2K rock and tea surface sets until the approach to those regions. KTX2 transcoding happens on workers. On a station jump the previous sky and fallback materials can remain briefly while the next textures decode. The total deployable site is about 38.9 MB before HTTP compression. All runtime files are local to the site.
+The app requests sky textures by route sector. It defers the two 2K rock and tea surface sets until the approach to those regions. KTX2 transcoding happens on workers. On a station jump the previous sky and fallback materials can remain briefly while the next textures decode. The total deployable site is about 39.3 MB before HTTP compression. All runtime files are local to the site.
 
 ## Ride
 
@@ -65,7 +80,7 @@ Walk to the floating gold card beside each tea stall. Collected facts appear in 
 
 ## Cinematic and capture
 
-- Cinematic Tour runs a 170-second sequence with nine principal shots and closing credits.
+- Cinematic Tour runs a 170-second sequence with fifteen principal shots and closing credits.
 - Append `?record=1` to launch the tour with a 1/60-second simulation step per rendered frame. There are 10,200 simulation steps. This mode forces Ultra and preloads all biomes. See the capture options below. On slow devices playback takes longer than 170 wall-clock seconds. Browser autoplay policies may require user interaction for audio.
 - Append `?thumb=1` to render a single 1280 × 720 golden-hour frame. Use a 1280 × 720 browser viewport for a matching screenshot. Wait for `body[data-ready]`. Use `?thumb=1&square=1` at 1080 × 1080 for the separately framed cover.
 - Auto initially selects Low for detected software rendering or fewer than six CPU threads and High otherwise. It can step down after sampling frame times. Choose Ultra manually for larger shadows, multisampling and increased resolution. High and Ultra use screen-space ambient occlusion, bloom and tour depth of field. Low bypasses these passes and shadow maps.
@@ -84,7 +99,7 @@ The Playwright script saves the title screen, starts a ride, waits 20 seconds, p
 
 - route.ts holds the stop tables, Catmull–Rom centreline, terrain function and rail-length lookup. world.ts creates the sectors, platforms, tunnels, bridges and vegetation.
 - model.ts, train.ts and cockpit.ts build the instanced scenery, rolling stock, gauges and cab controls. art.ts loads the KTX2 surface maps and compact scan geometry. effects.ts provides the layered horizon and light shafts. grade.ts handles the final colour balance, grain and tour-only lens dirt on High and Ultra.
-- main.ts owns cameras, rendering, timing, input, collection and UI. audio.ts synthesizes sounds with Web Audio. Speech synthesis uses available system voices. Tamil speech requires a ta-IN voice and is skipped when unavailable. The two Indic fonts for station signs load from the site before canvas drawing.
+- main.ts manages the ride cameras, rendering, timing, input, collection and UI. cinema.ts composes the tracking and aerial shots. score.ts holds the edit points and an independent audio timeline. audio.ts synthesizes sounds with Web Audio. Speech synthesis uses available system voices. Tamil speech requires a ta-IN voice and is skipped when unavailable. The two Indic fonts for station signs load from the site before canvas drawing.
 - The geography is an artistic reconstruction built around the station sequence. It has ten tunnel passages and nine principal viaducts. Counts in historical facts refer to the real line. Terrain, buildings, trees, people and wildlife use simplified models and cutouts. Station walking is limited to the platform corridor. Mist and shafts use translucent layers. No surveyed terrain, train physics validation or pixel-level photorealism is claimed. Some vegetation, rail and terrain intersections can occur on sharp bends.
 - See CREDITS.md for asset links and licensing.
 
@@ -108,7 +123,11 @@ npm run film:audio
 npm run film:prepare
 npm run film:encode
 npm run film:check
+npm run film:sheet
+npm run film:visibility
 ```
+
+The native renderer writes a frame-by-frame visibility report in `work/coverage.csv`. For each frame it records the largest share taken by one opaque foreground prop, foliage instance, sign, architectural element or cab post within 48 m. The report samples the depth-tested image on a 480 × 270 grid before mist dissolves and titles. It excludes the train and people, the surrounding terrain, water, tunnel lining, station paving and translucent effects. This is a screening tool for obstructions. It measures individual rendered pieces and cannot establish the combined area of a group of objects. The visibility command checks for missing frames and flags measurements over 10%. See the [shot-by-shot results](screenshots/visibility.csv) alongside the MP4 and the contact sheet.
 
 ### Direct Ultra WebGL render
 
@@ -121,6 +140,7 @@ node capture/webgl.mjs
 bash capture/mux.sh
 npm run film:thumbs
 npm run film:check
+npm run film:sheet
 ```
 
 Both paths use the same title and subtitle file in `capture/tour.ass`. The score and cues are in `score.ts`. Chrome uses the available voices for live announcements. The offline film uses the Flite English voice for predictable timing. The verification script decodes the film, checks every frame for a flat picture and checks the image dimensions, audio, frame count and post length.

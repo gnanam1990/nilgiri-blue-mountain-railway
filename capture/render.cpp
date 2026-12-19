@@ -182,7 +182,29 @@ struct Camera {
   vector<PV> v;
   vector<Draw> lists[3];
   rgba fogColor;
-  Camera() : depth(N), rgb(N) {}
+  // A 480 x 270 object-ID pass shares the film depth test. It counts visible
+  // pixels, not bounding boxes. Water, terrain and the featured subjects are
+  // scene content. Foreground props, architecture, foliage and posts are
+  // audited.
+  vector<unsigned short> owners;
+  unsigned short tag = 0;
+  float coverage = 0;
+  int worst = -1;
+  vector<Draw *> audit;
+  Camera() : depth(N), rgb(N), owners(N / 16) {}
+  void measure() {
+    vector<int> pixels(audit.size() + 1);
+    for (int id : owners)
+      if (id)
+        ++pixels[id];
+    for (int i = 1; i < (int)pixels.size(); i++) {
+      float area = pixels[i] * 1600.f / N;
+      if (area > coverage) {
+        coverage = area;
+        worst = i - 1;
+      }
+    }
+  }
   void project(PV &a) {
     a.q = 1.f / -a.p.z;
     a.x = a.p.x * focal * a.q + W * .5f;
@@ -261,6 +283,9 @@ struct Camera {
           color = col * albedo;
         }
         float haze = col[3];
+        if (f->t >= 148 && batch.flag != 11) {
+          color = color * rgba{1.09f, 1.004f, .895f, 1.f} + rgba{6, 2, 0, 0};
+        }
         if (batch.flag == 11) {
           float water = sat((1.f / z - 24.f) * .0036f);
           float ripples = sin(y * .39f + sin(x * .018f + f->t * .53f) * 1.7f +
@@ -269,6 +294,17 @@ struct Camera {
                           sin(x * .022f + y * 2.9f) * 2.f;
           color = mix4(rgba{65, 106, 109, 0}, rgba{185, 184, 153, 0}, water) +
                   ripples;
+          const float flicker =
+              .5f + .5f * sin(x * .086f + sin(y * .91f + f->t) * 8.f +
+                              y * .58f + f->t * .64f);
+          const float sparkle = (float(x) / W - .69f) +
+                                .075f * (flicker - .5f) +
+                                .043f * sin(y * .59f + f->t * .56f);
+          const float gold = 1.f / (1.f + 68.f * sparkle * sparkle);
+          color = mix4(color, rgba{254.f, 193.f, 106.f, 0},
+                       (.24f + .4f * flicker) * gold + .07f);
+          color +=
+              rgba{102.f, 79.f, 41.f, 0} * gold * gold * sat(flicker * 4 - 3);
           haze *= .49f;
         }
         color = mix4(color, fogColor, haze);
@@ -276,8 +312,11 @@ struct Camera {
           if (alpha < .004f)
             continue;
           color = mix4(unpack(rgb[index]), color, alpha);
-        } else
+        } else {
           depth[index] = z;
+          if (!((x | y) & 3))
+            owners[(y >> 2) * (W / 4) + (x >> 2)] = tag;
+        }
         rgb[index] = pack(color);
       }
     }
@@ -401,6 +440,10 @@ struct Camera {
       triangle(v[g.idx[i]], v[g.idx[i + 1]], v[g.idx[i + 2]], b, cmd.alpha);
   }
   void submit() {
+    audit.clear();
+    coverage = 0;
+    worst = -1;
+    fill(owners.begin(), owners.end(), 0);
     for (auto &list : lists)
       list.clear();
     float hf = W * .5f / focal, vf = H * .5f / focal;
@@ -438,14 +481,35 @@ struct Camera {
           continue;
         if (b.flag == 3 && p.len() < .5)
           continue;
+        // Camera clearance on exterior tracking shots. Screen the closest trees
+        // and line equipment before they can pass between camera and consist.
+        const bool outside = f->camera >= 2;
+        // Reserve a clear corridor on the near bank for the whole tracking
+        // pass. Per-frame culling alone let tree crowns pop over the engine.
+        if (outside && f->t >= 30 && f->t < 60 &&
+            (b.flag == 2 || b.flag == 6)) {
+          const bool crest = abs(m.t.z + 447.5f) < 2 && abs(m.t.x + 38.f) < 2;
+          const bool bank = abs(m.t.z + 609.f) < 17 && abs(m.t.x + 21.f) < 13;
+          if ((crest || bank) && (b.flag == 6 || m.y.len() > 3.5f))
+            continue;
+        }
+        if (outside && b.dyn < 0 && b.sector > -9000 && g.v.size() < 4000) {
+          // Keep the lens clear of the nearest row when tracking the pickers.
+          if (f->t >= 97 && f->t < 107 && z < 2.4f && g.v.size() == 60)
+            continue;
+          if (z < 5.2f && (b.flag == 2 || b.flag == 6 || g.v.size() > 450))
+            continue;
+          if (z < 7 && g.v.size() <= 80 && m.y.len() > 3.1f && m.x.len() < 1.7f)
+            continue;
+        }
         if ((f->camera == 2 || f->camera == 3) &&
-            (b.flag == 2 || b.flag == 6) && r > 2 && z < 43 &&
+            ((b.flag == 2 && r > 2) || b.flag == 6) && z < 43 &&
             sqrtf(p.x * p.x + p.y * p.y) < 8 + z * .18f)
           continue;
         if (b.flag == 4 && z < 4 && r > 40)
           continue;
         if (b.flag == 4 && r < 20)
-          alpha *= .62f;
+          alpha *= .82f;
         if (b.flag == 8 && m.y.len() > 50)
           alpha *= .24f;
         if (b.flag == 4 && r > 35) {
@@ -464,8 +528,25 @@ struct Camera {
       sort(list.begin(), list.end(), [i](auto &a, auto &b) {
         return i == 2 ? a.depth > b.depth : a.depth < b.depth;
       });
-      for (auto &cmd : list)
+      for (auto &cmd : list) {
+        const auto &b = *cmd.batch;
+        const auto &g = geo[b.gid];
+        tag = 0;
+        const bool post = b.dyn == 0 && f->camera == 0 && cmd.m.y.len() > 1 &&
+                          cmd.m.x.len() < .35f;
+        // Station paving and the tunnel bore are the floor and enclosing
+        // landscape, not objects between the camera and the scene.
+        const bool platform =
+            b.flag == 10 && cmd.m.z.len() > 50 && cmd.m.y.len() < 1;
+        if (i < 2 && (b.dyn < 0 || post) && !platform && b.flag != 11 &&
+            b.flag != 12 && g.v.size() < 10000 && cmd.depth < 48.f) {
+          audit.push_back(&cmd);
+          tag = audit.size();
+        }
         draw(cmd);
+      }
+      if (i == 1)
+        measure();
     }
   }
   void sky() {
@@ -551,6 +632,8 @@ struct Camera {
     focal = H * .5f / tanf(f->fov * .00872664626f);
     fogColor =
         rgba{sqrtf(f->fog.x), sqrtf(f->fog.y), sqrtf(f->fog.z), 1} * 273.f;
+    if (f->t >= 148)
+      fogColor = rgba{242, 199, 153, 0};
     fill(depth.begin(), depth.end(), 0.f);
     submit();
     grade();
@@ -558,7 +641,7 @@ struct Camera {
 };
 void dissolve(vector<u32> &image, int k) {
   static vector<u32> previous;
-  for (int cut : {8, 24, 39, 60, 76, 97, 116, 128, 148}) {
+  for (int cut : {8, 15, 24, 30, 39, 60, 70, 76, 97, 107, 116, 128, 138, 148}) {
     int frame = k - cut * 60;
     if (frame == -1) {
       previous = image;
@@ -589,6 +672,8 @@ int main(int argc, char **argv) {
   int start = atoi(argv[1]), end = atoi(argv[2]);
   int workers = argc > 3 ? atoi(argv[3]) : 4;
   double begin = omp_get_wtime();
+  ofstream report("work/coverage.csv");
+  report << "frame,percent,material,x,y,z,depth\n";
 #pragma omp parallel num_threads(workers)
   {
     Camera cam;
@@ -602,6 +687,13 @@ int main(int argc, char **argv) {
       cam.render(input.data());
 #pragma omp ordered
       {
+        if (cam.worst >= 0) {
+          auto &d = *cam.audit[cam.worst];
+          report << k << "," << cam.coverage << "," << d.batch->flag << ","
+                 << d.m.t.x << "," << d.m.t.y << "," << d.m.t.z << ","
+                 << d.depth << "\n";
+        } else
+          report << k << ",0,0,0,0,0,0\n";
         dissolve(cam.rgb, k);
         fwrite(cam.rgb.data(), 4, N, stdout);
         if (k % 120 == 0 || k == end - 1)

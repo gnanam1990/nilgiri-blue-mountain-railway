@@ -45,6 +45,16 @@ for (const language of [names, tamil, hindi]) assert.equal(language.length, 12);
 assert.equal(tamil[0], "மேட்டுப்பாளையம்");
 assert.equal(hindi[0], "मेट्टुपालयम");
 assert.equal(names[0].toUpperCase(), "METTUPALAYAM");
+assert.equal(shots[0][0], 0);
+assert.equal(shots.at(-1)[0], 166);
+for (const [index, [at, , , camera]] of shots.entries()) {
+  if (index) assert.ok(at > shots[index - 1][0]);
+  assert.notEqual(
+    camera,
+    1,
+    "Keep the interior coach post out of the cinematic edit",
+  );
+}
 for (let i = 0; i < 10200; i++) {
   const t = i / 60,
     idx = shots.findLastIndex((row) => row[0] <= t),

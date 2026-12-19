@@ -54,9 +54,11 @@ export async function exportFilm(renderer, cam, sun, fog, advance) {
                   ? 8
                   : map?.isCanvasTexture
                     ? 9
-                    : key === "stone"
-                      ? 10
-                      : 0;
+                    : key === "moss" && !o.isInstancedMesh
+                      ? 12
+                      : key === "stone"
+                        ? 10
+                        : 0;
     const amount = o.isInstancedMesh ? o.instanceMatrix.count : 1;
     const instances = new Float32Array(amount * 19);
     const dynamic = moving.includes(o.parent) ? o.parent : null;

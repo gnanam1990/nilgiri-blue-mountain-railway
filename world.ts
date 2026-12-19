@@ -44,6 +44,15 @@ export const stops: T.Group[] = [],
   chunks: T.Group[] = [],
   mist: T.Sprite[] = [],
   falls: T.Mesh[] = [];
+const teaSteam: T.Sprite[] = [];
+export function chai(t: number) {
+  teaSteam.forEach((m, i) => {
+    const a = (t * 0.67 + i / teaSteam.length) % 1;
+    m.position.set(5.26, 1.8 + a * 0.34, 1.26 + 0.07 * Math.sin(a * 6 + i));
+    m.scale.set(0.1 + a * 0.24, 0.39 + a * 0.67, 1);
+    m.material.opacity = 0.43 * (1 - a);
+  });
+}
 const stoneChip = new T.IcosahedronGeometry(0.55, 0),
   sleeper = new T.BoxGeometry();
 const su = sleeper.getAttribute("uv");
@@ -141,28 +150,170 @@ function platform(i) {
     "#153333",
     "#fff5ce",
   );
-  a("wood", 6, 1.04, 1, 2, 1.1, 4);
+  // Timber battens and a rolled-edge metal worktop at the Hillgrove counter.
+  if (i === 3) {
+    for (let h = 0; h < 24; h++)
+      a("wood", 5.49, 1.037, -0.916 + h / 6, 0.98, 1.082, 0.162);
+    for (let plank = 0; plank < 5; plank++)
+      a(
+        plank % 2 ? "wood" : "metal",
+        5.1 + plank * 0.201,
+        1.564,
+        1,
+        0.2,
+        0.047,
+        4,
+      );
+  } else a("wood", 6, 1.04, 1, 2, 1.1, 4);
   a(0x922514, 6, 3.21, 1, 2.65, 0.16, 4.6);
+  if (i === 3) {
+    // A timber back to the stall frames the tea maker against the forest.
+    for (let k = 0; k < 12; k++)
+      a("wood", 6.94, 1.49, -0.82 + k * 0.331, 0.14, 1.77, 0.323);
+    a("wood", 6.79, 2.25, 1, 0.4, 0.063, 4);
+    sign(
+      o,
+      ["HILLGROVE  •  CHAI"],
+      6.83,
+      2.657,
+      1,
+      1.61,
+      0.282,
+      -PI / 2,
+      "#173936",
+      "#ffeac2",
+    );
+    for (let k = 0; k < 14; k++) {
+      a(
+        k % 3 === 1 ? "brass" : "steel",
+        6.7,
+        2.349,
+        -0.84 + k * 0.275,
+        0.156,
+        0.136,
+        0.156,
+        0,
+        0,
+        0,
+        pole,
+      );
+      a(
+        0x433326,
+        6.7,
+        2.429,
+        -0.84 + k * 0.275,
+        0.171,
+        0.026,
+        0.171,
+        0,
+        0,
+        0,
+        pole,
+      );
+    }
+  }
   for (let z of [-0.83, 2.83]) a(0x49352b, 5.1, 2.28, z, 0.08, 1.7, 0.08);
   sign(
     o,
     ["CHAI   •   BAJJI"],
-    4.77,
-    2.88,
+    i === 0 ? 5.07 : 4.77,
+    i === 3 ? 3.25 : 2.88,
     1,
-    3.8,
+    i === 0 ? 2.98 : 3.8,
     0.71,
     -PI / 2,
     "#a0321e",
     "#fff2ce",
   );
   for (let j = 0; j < 8; j++) {
-    a(0xde9a42, 5.22, 1.66, 0.32 + r() * 0.64, 0.2, 0.13, 0.13, 0, 0, 0, ball);
-    a(0xbd5c33, 5.19, 1.69, 1.14 + j * 0.14, 0.108, 0.18, 0.108, 0, 0, 0, pole);
+    a(
+      0xde9a42,
+      5.22,
+      1.66,
+      0.32 + r() * 0.64,
+      0.148,
+      0.093,
+      0.11,
+      0,
+      0,
+      0,
+      ball,
+    );
+    const cupZ = 1.29 + j * 0.123;
+    a(0xad562e, 5.19, 1.66, cupZ, 0.094, 0.137, 0.094, 0, 0, 0, pole);
+    if (i === 3) {
+      a(0xd5834b, 5.19, 1.725, cupZ, 0.104, 0.019, 0.104, 0, 0, 0, pole);
+      a(0x522c1b, 5.19, 1.735, cupZ, 0.087, 0.003, 0.087, 0, 0, 0, pole);
+    }
   }
   a("brass", 5.33, 1.84, -0.28, 0.39, 0.56, 0.39, 0, 0, 0, pole);
   person(b, 2.56, 0.522, -3.3, "master");
-  person(b, 5.9, 0.522, 1, "vendor");
+  person(b, 5.75, 0.604, 1, "vendor");
+  // Stacked steel tumblers, a tray and warm glass jars along the counter.
+  for (let k = 0; k < 4; k++) {
+    a(
+      "steel",
+      5.15,
+      1.708,
+      -0.63 + k * 0.148,
+      0.122,
+      0.236,
+      0.122,
+      0,
+      0,
+      0,
+      pole,
+    );
+    a(
+      "metal",
+      5.15,
+      1.83,
+      -0.63 + k * 0.148,
+      0.105,
+      0.007,
+      0.105,
+      0,
+      0,
+      0,
+      pole,
+    );
+    a("brass", 5.14, 1.72, 2.16 + k * 0.167, 0.139, 0.26, 0.139, 0, 0, 0, pole);
+    a(
+      "steel",
+      5.14,
+      1.86,
+      2.16 + k * 0.167,
+      0.157,
+      0.034,
+      0.157,
+      0,
+      0,
+      0,
+      pole,
+    );
+  }
+  a("steel", 5.23, 1.596, 0.66, 0.5, 0.024, 0.95);
+  if (i === 3) {
+    const wisp = paint(64, 128, (c) => {
+      const g = c.createRadialGradient(32, 63, 1, 32, 63, 31);
+      g.addColorStop(0, "#fff4dcb9");
+      g.addColorStop(1, "#ffffff00");
+      c.fillStyle = g;
+      c.fillRect(0, 0, 64, 128);
+    });
+    for (let n = 0; n < 6; n++) {
+      const m = new T.Sprite(
+        new T.SpriteMaterial({
+          map: wisp,
+          transparent: true,
+          opacity: 0.31,
+          depthWrite: false,
+        }),
+      );
+      o.add(m);
+      teaSteam.push(m);
+    }
+  }
   for (let z of [-8, 9, 28, 36]) {
     a("metal", 8.65, 2.85, z, 0.09, 4.8, 0.09, 0, 0, 0, pole);
     a("metal", 8.17, 5.18, z, 1.1, 0.09, 0.09);
@@ -389,7 +540,7 @@ function sector(start) {
       u.push(x / 6, (s + y * 0.42) / 6);
       let shade = s >= 1520 && s < 3920 && abs(d) > 6 ? 0.44 : 0.88;
       colors.push(c * 0.61 * shade, c * 1.25 * shade, c * 0.45 * shade);
-      if (j && k && !(F < 26 && d > -3 && d <= 3))
+      if (j && k && !(F <= 26 && d > -3 && d <= 3))
         ind.push(i - N - 1, i - N, i, i, i - 1, i - N - 1);
     });
     if (j === 80) break;
@@ -716,7 +867,12 @@ function sector(start) {
         r() > 0.48 ? 0xcfdcaa : 0xa4b694,
       );
     }
-    if (abs(d) < 17 && kind !== 1 && kind !== 3)
+    if (
+      abs(d) < 17 &&
+      kind !== 1 &&
+      kind !== 3 &&
+      !(s > 400 && s < 490 && d > 0)
+    )
       a("bark", x, h + H * 0.14, -s, 0.14, H * 0.32, 0.14, 0, 0, 0, pole);
   }
   if (tea) {
@@ -745,6 +901,17 @@ function sector(start) {
     }
   }
   surface(v, u, ind, grassMat, o, colors);
+  if (start === 2240) {
+    const base = point(2297);
+    for (const [dx, dz, k] of [
+      [9.7, -1.24, "tea1"],
+      [9.5, 1.06, "tea2"],
+    ] as const) {
+      const x = base.x + dx,
+        z = base.z + dz;
+      person(b, x, land(-z, x) + 0.26, z, k);
+    }
+  }
   if (tea) {
     let bushRoot = group(o),
       batch = new Batch(bushRoot);
@@ -799,13 +966,15 @@ function sector(start) {
           }
           continue;
         }
+        const footpath =
+          abs(s - 2297) < 4.5 && abs(x - point(2297).x - 11.69) < 3.12;
         batch.add(
           "tea",
           x,
-          y + 0.47,
+          y + (footpath ? 0.09 : 0.47),
           -s,
           2.35 / cos(lean),
-          1.6,
+          footpath ? 0.56 : 1.6,
           3.09 / cos(slope),
           yaw(s),
           slope,
@@ -817,10 +986,10 @@ function sector(start) {
           batch.add(
             foliage[8],
             x,
-            y + 0.55,
+            y + (footpath ? 0.19 : 0.55),
             -s,
             4.37 / cos(slope),
-            1.68,
+            footpath ? 0.82 : 1.68,
             1,
             PI / 2 + yaw(s),
             0,
@@ -829,7 +998,7 @@ function sector(start) {
             r() < 0.5 ? 0xc3da86 : 0xa6c379,
           );
         }
-        if (r() < 0.0006) {
+        if (r() < 0.0006 && abs(s - 2297) > 11) {
           person(b, x, y + 0.07, -s, Math.floor(x * 7) % 2 ? "tea1" : "tea2");
         }
       }
@@ -839,7 +1008,7 @@ function sector(start) {
   if ((start >= 2400 && start <= 2880) || start >= 4240)
     for (let j = 0; j < 32; j++) {
       let s = start + r() * 80,
-        x = point(s).x - 24 - r() * 45,
+        x = point(s).x - (s > 4239 && s < 4290 ? 41 : 24) - r() * 45,
         h = land(s, x);
       a(r() < 0.5 ? 0xe7cb9b : 0xe8ece0, x, h, -s, 9, 10, 7);
       let col =
@@ -1040,6 +1209,7 @@ export async function world(progress) {
     -4410,
   );
   lake.rotation.x = -PI / 2;
+  lakeTown();
   for (let i = 0; i < 130; i++) {
     let m = new T.Sprite(
       new T.SpriteMaterial({
@@ -1109,4 +1279,105 @@ export function view(s, t, low) {
       m.visible = abs(z - s) < 105;
     }
   });
+}
+// Hillside across Ooty Lake. All shore and house heights use the same function.
+function lakeTown() {
+  const town = group(),
+    b = new Batch(town),
+    a = b.add.bind(b);
+  const level = point(4400).y - 9;
+  let seed = 247;
+  const random = () => (seed = (seed * 16807) % 2147483647) / 2147483647;
+  const bank = (q: number) =>
+    53 + 9 * sin(q * 0.035) + 6 * sin(q * 0.065) + 4 * noise(q * 0.044, 15);
+  const ground = (d: number, q: number) =>
+    level -
+    1.7 +
+    Math.max(0, d) * (0.31 + noise(q * 0.014, d * 0.017) * 0.22) +
+    Math.min(1, Math.max(0, d / 16)) * noise(q * 0.055, d * 0.033) * 2;
+  const vs = [],
+    uv = [],
+    indices = [],
+    colors = [];
+  for (let j = 0; j <= 158; j++)
+    for (let i = 0; i <= 44; i++) {
+      const q = 4200 + j * 3,
+        d = (i - 1) * 3,
+        x = bank(q) + d;
+      const k = vs.length / 3;
+      vs.push(x, ground(d, q), -q);
+      uv.push(x * 0.19, q * 0.19);
+      const c = 0.46 + random() * 0.24;
+      colors.push(c * 0.66, c * 1.12, c * 0.55);
+      if (i && j) indices.push(k - 46, k - 45, k, k, k - 1, k - 46);
+    }
+  surface(vs, uv, indices, grassMat, town, colors);
+  const tree = (x: number, y: number, q: number, h: number) => {
+    for (const angle of [0, 1.57])
+      a(
+        foliage[2],
+        x,
+        y + h * 0.45,
+        -q,
+        h * 0.77,
+        h,
+        1,
+        angle + q,
+        0,
+        0,
+        plane,
+        0xa8b78d,
+      );
+  };
+  for (let j = 0; j < 110; j++) {
+    const q = 4220 + j * 3.6,
+      d = 5 + random() * 6,
+      x = bank(q) + d;
+    tree(x, ground(d, q), q, 5 + random() * 7);
+  }
+  for (let j = 0; j < 45; j++)
+    for (let i = 0; i < 9; i++) {
+      const q = 4220 + j * 8.5 + random() * 2,
+        d = i * 10 + 13 + random() * 3,
+        x = bank(q) + d,
+        y = ground(d, q);
+      if (random() < 0.33) {
+        tree(x, y, q, 7 + random() * 9);
+        continue;
+      }
+      const tint = [0xe5d8ad, 0xbbd0bb, 0xe1cdbe, 0xe4e3d3, 0xd4bab1][
+        Math.floor(random() * 5)
+      ];
+      const roof = [0xa4482c, 0x8e3722, 0x375d71, 0x556362][
+        Math.floor(random() * 4)
+      ];
+      const h = 2.1 + Math.floor(random() * 2) * 2.4;
+      a(tint, x, y + h * 0.5 - 1.3, -q, 6.8, h + 2.6, 5.15);
+      for (const j of [-1, 1]) {
+        a(roof, x, y + h + 0.39, -q + j * 1.48, 7.32, 0.21, 3.19, 0, j * 0.32);
+        a(0x41352d, x - 3.46, y + h - 1.2, -q + j * 1.28, 0.11, 1.14, 1.01);
+        a(0x364146, x + j * 1.72, y + h - 1.2, -q + 2.59, 1.05, 1.22, 0.08);
+      }
+    }
+  for (let i = 0; i < 14; i++) {
+    const q = 4334 + 7 * i + sin(7.92 * i) * 18,
+      x = 22 + 14 * sin(i * 3.79);
+    const s = 0.81 + random() * 0.43;
+    a(
+      i % 3 ? 0x286679 : 0xbb4127,
+      x,
+      level + 0.1,
+      -q,
+      s * 1.4,
+      0.59,
+      s * 3.55,
+      0,
+      0,
+      0,
+      ball,
+    );
+    a(0xe9c883, x, level + 0.31, -q, s * 1.27, 0.17, s * 3.1, 0, 0, 0, ball);
+    a(0x474432, x, level + 0.38, -q, s * 0.98, 0.09, s * 2.31, 0, 0, 0, ball);
+  }
+  b.finish();
 }

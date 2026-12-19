@@ -1,3 +1,4 @@
+import { composeShot } from "./cinema";
 import { Grade } from "./grade";
 import { gauges } from "./cockpit";
 import { company, boards, faceCamera } from "./model";
@@ -15,7 +16,7 @@ import {
   ToneMappingEffect,
   ToneMappingMode,
 } from "postprocessing";
-import { terrainAssets, world, view, cards, stops } from "./world";
+import { chai, terrainAssets, world, view, cards, stops } from "./world";
 import { load } from "./art";
 import { sight, cutaway, grow, wind, scene, lamps } from "./model";
 import { train, cars, lamp, roll } from "./train";
@@ -135,7 +136,7 @@ if (!context) {
     renderer.setSize(Math.round(w * scale), Math.round(h * scale), false);
     composer?.setSize(Math.round(w * scale), Math.round(h * scale));
   }
-  let grade: Grade;
+  let grade: Grade, dof: DepthOfFieldEffect;
   function quality() {
     let q = record
       ? "Ultra"
@@ -172,10 +173,10 @@ if (!context) {
         resolutionScale: 0.5,
       });
       composer.addPass(new EffectPass(cam, ao));
-      let dof = new DepthOfFieldEffect(cam, {
-        focusDistance: 0.023,
-        focusRange: 0.095,
-        bokehScale: 1.6,
+      dof = new DepthOfFieldEffect(cam, {
+        focusDistance: 12,
+        focusRange: 24,
+        bokehScale: 0.98,
         height: 360,
       });
       dofPass = new EffectPass(cam, dof);
@@ -245,7 +246,7 @@ if (!context) {
     let h = thumb
         ? 17.1
         : mode === "tour"
-          ? tour >= 76 && tour < 128
+          ? (tour >= 76 && tour < 128) || tour >= 148
             ? 17.5
             : 7.1
           : +$("hour").value,
@@ -263,6 +264,7 @@ if (!context) {
       -cos(az) * cos(el),
     );
     ranges(s, cam, day, gold, rain, lightDir, h, t);
+    chai(t);
     gauges(v, t, camera === 0 && !walking);
     shafts(s, t, light * (1 - inside));
     sky.intensity = (0.19 + day * (low ? 2.02 : 1.34)) * (1 - inside * 0.71);
@@ -307,7 +309,7 @@ if (!context) {
       a = cam.position;
     cam.up.set(0, 1, 0);
     cutaway.value = 0;
-    cam.fov = camera === 3 ? 43 : camera === 1 ? 72 : 64;
+    cam.fov = camera === 3 ? 43 : camera === 1 ? 68 : 64;
     if (walking) {
       a.copy(stops[station].localToWorld(local.clone()));
       cam.rotation.set(pitch, look + stops[station].rotation.y, 0, "YXZ");
@@ -316,12 +318,12 @@ if (!context) {
       a.copy(
         o.localToWorld(
           camera
-            ? new T.Vector3(0.744, 2.346, 0.535)
+            ? new T.Vector3(0.912, 2.339, 0.55)
             : new T.Vector3(0, 2.328, -2.743),
         ),
       );
       cam.quaternion.copy(o.quaternion);
-      cam.rotateY(look - (camera ? 1.28 : 0));
+      cam.rotateY(look - (camera ? 1.39 : 0));
       cam.rotateX(pitch - (camera ? 0.025 : 0.139));
       a.y += sin(s * 3.2) * 0.009;
     } else {
@@ -366,21 +368,9 @@ if (!context) {
       sight.value.copy(seek);
       cutaway.value = thumb ? 0 : 1;
     }
-    if (camera === 3 && mode === "tour" && tour >= 148) {
-      const x = smooth((tour - 148) / 20);
-      const target = point(s - 14);
-      const tail = point(trailing(s, 50));
-      a.copy(tail).add(new T.Vector3(-6 + x * 13, 15 + 5 * x, 9));
-      cam.lookAt(target.add(new T.Vector3(6, 1, 0)));
-      sight.value.copy(target);
-    }
-    if (mode === "tour" && camera === 2) {
-      const target = point(trailing(s, 22));
-      a.copy(point(trailing(s, 50))).add(new T.Vector3(-5, 10, 3));
-      cam.lookAt(target);
-      sight.value.copy(target);
-      cam.fov = 49;
-    }
+    if (mode === "tour" && camera >= 2) composeShot(tour, s, cam);
+    if (mode === "tour" && camera >= 2) cutaway.value = 2;
+    if (mode === "tour" && camera === 0) cam.fov = 58;
     if (mode === "tour" && tour < 8) {
       a.copy(
         stops[0].localToWorld(
@@ -398,10 +388,23 @@ if (!context) {
     if (mode === "tour") for (const card of cards) card.visible = false;
     place();
     weather();
-    faceCamera(cam);
+    faceCamera(cam, t);
     if (low) renderer.render(scene, cam);
     else {
       dofPass.enabled = mode === "tour";
+      if (dofPass.enabled) {
+        // This version of postprocessing uses metres throughout. The cab needs
+        // a deep field to keep its gauges and the line ahead legible together.
+        const focus =
+          tour < 8
+            ? 6.1
+            : camera === 0
+              ? 8.5
+              : cam.position.distanceTo(sight.value);
+        dof.cocMaterial.focusDistance = focus;
+        dof.cocMaterial.focusRange =
+          camera === 0 ? 40 : Math.max(5.4, focus * 1.85);
+      }
       grade.tick(t, mode === "tour");
       composer.render(1 / 60);
     }
@@ -587,7 +590,8 @@ if (!context) {
       }
       lastShot = i;
     }
-    const opacity = i > 0 && i < 10 ? 1 - smooth((tour - at) / 1.25) : 0;
+    const opacity =
+      i > 0 && i < shots.length - 1 ? 1 - smooth((tour - at) / 1.25) : 0;
     dissolve.style.opacity = String(opacity);
     const fogMix = Math.sin(opacity * Math.PI);
     veil.style.opacity = String(0.35 * fogMix);
@@ -891,7 +895,7 @@ if (!context) {
         roll(s, t, v);
         place();
         weather();
-        faceCamera(cam);
+        faceCamera(cam, t);
         cam.updateMatrixWorld();
         return { s, v, t, camera };
       };

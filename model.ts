@@ -69,6 +69,7 @@ export function material(k: any) {
           s.vertexShader.replace(
             "#include <begin_vertex>",
             `#include <begin_vertex>
+     ${clearBank}
      vec3 diff=instanceMatrix[3].xyz-cameraPosition;
      vec3 ray=sight-cameraPosition;
      float a=dot(ray,diff)/max(.001,dot(ray,ray));
@@ -104,6 +105,16 @@ export function material(k: any) {
   }
   return cache.get(k);
 }
+// Clear the same crest and near bank as the offline camera. Hold this
+// clearance for the whole pass to avoid popping while the train rounds the bend.
+const clearBank = `
+if(cutaway > 1.5) {
+  vec2 bank = instanceMatrix[3].xz;
+  bool crest = abs(bank.y+447.5)<2. && abs(bank.x+38.)<2.;
+  bool ravine = abs(bank.y+609.)<17. && abs(bank.x+21.)<13.;
+  if(crest || ravine) transformed *= .0001;
+}
+`;
 export const sight = { value: new T.Vector3() },
   cutaway = { value: 0 },
   wind = { value: 0 };
@@ -147,6 +158,16 @@ export async function grow() {
    vec3 ray=sight-cameraPosition;vec3 off=base-cameraPosition;
    float ratio=dot(off,ray)/max(dot(ray,ray),.1);
    float phase=base.z+base.x*.7;
+   // Apply the film camera clearance to viewpoint-adjacent plants, including
+   // low shrubs, while leaving interactive and thumbnail vegetation intact.
+   if(cutaway>1.5) {
+      float z=dot(off,normalize(ray));
+      float radius=max(length(instanceMatrix[0].xyz),length(instanceMatrix[1].xyz));
+      float side=length(off-ray*ratio);
+      if(z<5.2 || (radius>2.82 && z<43. && side<8.+z*.18)) {
+         transformed*=.00001;
+      }
+   }
    ${
      mesh
        ? `transformed.x+=max(0.,position.y)*.12*sin(wind*1.8+phase+position.x*24.);`
@@ -154,6 +175,7 @@ export async function grow() {
    transformed.x+=.012*uv.y*uv.y*sin(wind+phase);
    float dist=length(off);
    transformed.y-=.55*smoothstep(78.,143.,dist);
+   if(instanceMatrix[1][1]>3.5){ ${clearBank} }
    if(instanceMatrix[1][1]>3.5 && cutaway>.5 && ratio>-.1 && ratio<1.15){
      float clear=smoothstep(3.+ratio*4.8,8.+ratio*6.,length(off-ratio*ray));
      transformed.y-=.48*(1.-clear);transformed*=.35+.65*clear;
@@ -327,7 +349,16 @@ export async function company() {
       ).load();
       document.fonts.add(f);
     }),
-    ...["vendor", "master", "man", "woman", "tea1", "tea2"].map(async (key) => {
+    ...[
+      "vendor",
+      "master",
+      "man",
+      "woman",
+      "tea1",
+      "tea2",
+      "wave",
+      "hello",
+    ].map(async (key) => {
       const map = await new T.TextureLoader().loadAsync(
         "./people/" + key + ".png",
       );
@@ -357,11 +388,13 @@ export function person(
 ) {
   const m = subjects.get(key);
   const h = side
-    ? 0.71
+    ? key === "hello" || key === "wave"
+      ? 0.645
+      : 0.68
     : key === "vendor"
-      ? 1.7
+      ? 1.85
       : key === "master"
-        ? 1.79
+        ? 1.859
         : 1.55;
   const o = mesh(b.root, plane, m, x, y + h / 2, z);
   o.scale.set(
@@ -373,7 +406,46 @@ export function person(
   o.userData.side = side;
   o.rotation.y = (side * Math.PI) / 2;
   o.name = key;
+  o.userData.floor = y;
   people.push(o);
+  // Two upper-body photographs have a separate hand panel turning about the wrist.
+  // Both panels use the same source UVs, with a narrow overlap over the joint.
+  if (key === "wave" || key === "hello") {
+    const left = key === "wave",
+      cx = left ? 0.085 : 0.913,
+      cy = left ? 0.43 : 0.4;
+    const panel = (
+      x0: number,
+      y0: number,
+      x1: number,
+      y1: number,
+      ox = 0.5,
+      oy = 0.5,
+    ) => {
+      const g = new T.PlaneGeometry(x1 - x0, y1 - y0);
+      g.translate((x0 + x1) * 0.5 - ox, oy - (y0 + y1) * 0.5, 0);
+      const uv = g.attributes.uv;
+      for (let i = 0; i < 4; i++)
+        uv.setXY(
+          i,
+          x0 + uv.getX(i) * (x1 - x0),
+          1 - y1 + uv.getY(i) * (y1 - y0),
+        );
+      return g;
+    };
+    o.geometry = panel(0, cy, 1, 1);
+    const face = mesh(o, panel(left ? 0.304 : 0, 0, left ? 1 : 0.71, cy), m);
+    const palm = mesh(
+      o,
+      panel(left ? 0 : 0.71, 0, left ? 0.304 : 1, cy + 0.022, cx, cy),
+      m,
+      cx - 0.5,
+      0.5 - cy,
+      0.001,
+    );
+    palm.name = face.name = key;
+    o.userData.hand = palm;
+  }
   if (!side) {
     let sh = mesh(
       b.root,
@@ -390,12 +462,29 @@ export function person(
   }
 }
 const eye = new T.Vector3();
-export function faceCamera(cam: T.Camera) {
+export function faceCamera(cam: T.Camera, clock: number) {
   for (const p of people) {
     if (!p.parent.visible) continue;
     eye.copy(cam.position);
     p.parent.worldToLocal(eye).sub(p.position);
     const side = p.userData.side;
+    const hand = p.userData.hand;
+    if (hand) {
+      const phase = p.name === "wave" ? 0 : 1.62;
+      const w = clock * (phase ? 7.8 : 9.2) + phase;
+      hand.rotation.z =
+        0.36 * Math.sin(w) * (0.73 + 0.27 * Math.cos(clock * 2.8 + phase));
+      hand.rotation.y = 0.11 * Math.cos(w);
+    }
+    if (p.name === "vendor" || p.name.startsWith("tea")) {
+      const phase = clock * (p.name === "vendor" ? 2.1 : 3.15) + p.position.z;
+      const lean = p.name === "vendor" ? 0.027 : 0.075;
+      p.rotation.z = lean * Math.sin(phase);
+      p.position.y =
+        p.userData.floor +
+        p.scale.y * 0.5 -
+        lean * 0.57 * (1 + Math.cos(phase));
+    }
     p.visible = eye.lengthSq() > 0.26;
     // Keep seated figures within the coach aperture and away from the glazing.
     if (side)

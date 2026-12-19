@@ -21,7 +21,8 @@ export const announcements = [
     line: "Udhagamandalam, also known as Ooty. This is our final stop.",
   },
 ];
-export const shots = [
+// Retain the release audio clock independently of the picture edits.
+const soundCues = [
   [0, 0, 0, 0],
   [8, 0, 162, 1],
   [24, 402, 518, 0],
@@ -31,6 +32,25 @@ export const shots = [
   [97, 2255, 2398, 1],
   [116, 2398, 2470, 2],
   [128, 3935, 4110, 1],
+  [148, 4240, 4400, 3],
+  [166, 4400, 4400, 3],
+];
+// Start second, initial route coordinate, final coordinate and base camera.
+export const shots = [
+  [0, 0, 0, 0],
+  [8, 62, 124, 2],
+  [15, 124, 207, 2],
+  [24, 402, 444, 0],
+  [30, 454, 493, 2],
+  [39, 635, 737, 3],
+  [60, 888, 958, 0],
+  [70, 1200, 1200, 2],
+  [76, 2140, 2250, 3],
+  [97, 2286, 2344, 2],
+  [107, 2344, 2398, 3],
+  [116, 2398, 2470, 2],
+  [128, 3947, 4026, 2],
+  [138, 4030, 4110, 2],
   [148, 4240, 4400, 3],
   [166, 4400, 4400, 3],
 ];
@@ -180,12 +200,12 @@ export function section(start: number, duration: number) {
   let a = 0,
     b = 0,
     rumble = 0;
-  let state = shots.findLastIndex((s) => s[0] <= start);
+  let state = soundCues.findLastIndex((s) => s[0] <= start);
   for (let i = 0; i < n; i++) {
     let t = start + i / sampleRate;
-    while (shots[state + 1] && t >= shots[state + 1][0]) state++;
-    const [at, from, to, cam] = shots[state];
-    let end = shots[state + 1]?.[0] || 170;
+    while (soundCues[state + 1] && t >= soundCues[state + 1][0]) state++;
+    const [at, from, to, cam] = soundCues[state];
+    let end = soundCues[state + 1]?.[0] || 170;
     const v = (to - from) / (end - at),
       s = from + v * (t - at);
     const hash = Math.imul((t * sampleRate + 0.5) | 0, 0x343fd);
