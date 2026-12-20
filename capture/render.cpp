@@ -4,7 +4,10 @@
 #include <immintrin.h>
 #include <omp.h>
 using namespace std;
+// Output size. Geometry, sky and depth are rasterised on a 2 x 2 supersampled
+// grid (RW x RH) and box-filtered down to W x H before grading.
 constexpr int W = 1920, H = 1080, N = W * H;
+constexpr int SS = 2, RW = W * SS, RH = H * SS, RN = RW * RH;
 using u32 = uint32_t;
 using rgba = float __attribute__((vector_size(16)));
 using px = unsigned char __attribute__((vector_size(4)));
@@ -46,16 +49,61 @@ struct M {
     return {rot(m.x), 0, rot(m.y), 0, rot(m.z), 0, mul(m.t), 1};
   }
 };
+// Undo premultiplication so callers see straight colour and alpha (0..255).
+inline rgba straight(rgba c) {
+  if (c[3] > .5f && c[3] < 254.5f) {
+    const float k = 255.f / c[3];
+    c = rgba{c[0] * k, c[1] * k, c[2] * k, c[3]};
+  }
+  return c;
+}
+// Texels are stored premultiplied by alpha, so filtering never pulls the
+// colour of transparent texels into cut-out and translucent edges.
 struct Image {
   int w, h;
   vector<u32> p;
-  inline u32 sample(float u, float v) const {
-    int x = (int)((u - floorf(u)) * w), y = (int)((v - floorf(v)) * h);
-    return p[min(h - 1, y) * w + min(x, w - 1)];
+  // Bilinear filter with repeat addressing. Returns premultiplied colour.
+  inline rgba bilinear(float u, float v) const {
+    float x = (u - floorf(u)) * w - .5f, y = (v - floorf(v)) * h - .5f;
+    const float fx = floorf(x), fy = floorf(y), tx = x - fx, ty = y - fy;
+    int x0 = (int)fx, y0 = (int)fy;
+    if (x0 < 0)
+      x0 += w;
+    if (y0 < 0)
+      y0 += h;
+    x0 = min(x0, w - 1);
+    y0 = min(y0, h - 1);
+    const int x1 = x0 + 1 == w ? 0 : x0 + 1, y1 = y0 + 1 == h ? 0 : y0 + 1;
+    const u32 *r0 = p.data() + y0 * w, *r1 = p.data() + y1 * w;
+    const rgba top = mix4(unpack(r0[x0]), unpack(r0[x1]), tx),
+               bottom = mix4(unpack(r1[x0]), unpack(r1[x1]), tx);
+    return mix4(top, bottom, ty);
+  }
+  // Magnified lookups (sky plates, ridges) use the base level directly.
+  inline rgba sample(float u, float v) const {
+    return straight(bilinear(u, v));
   }
 };
+// Fast log2 for mip selection: exponent plus a quadratic mantissa fit,
+// accurate to about 0.005 and monotonic, which keeps trilinear blends smooth.
+inline float fastLog2(float x) {
+  const u32 bits = bit_cast<u32>(x);
+  const float e = float(int(bits >> 23) - 127);
+  const float m = bit_cast<float>((bits & 0x007fffffu) | 0x3f800000u) - 1.f;
+  return e + m * (1.3465557f - .34655574f * m);
+}
 struct Texture {
   vector<Image> lod;
+  // Trilinear lookup. lod2 is log2 of the squared texel footprint at mip 0.
+  inline rgba trilinear(float u, float v, float lod2) const {
+    const float level = clamp(lod2 * .5f, 0.f, float(lod.size() - 1));
+    const int i = (int)level;
+    const float t = level - i;
+    rgba c = lod[i].bilinear(u, v);
+    if (t > .004f && i + 1 < (int)lod.size())
+      c = mix4(c, lod[i + 1].bilinear(u, v), t);
+    return straight(c);
+  }
   void read(int id) {
     ifstream f("work/film/texture" + to_string(id), ios::binary);
     float s[2];
@@ -65,21 +113,58 @@ struct Texture {
     Image img{w, h, vector<u32>(w * h)};
     f.read((char *)img.p.data(), w * h * 4);
     assert(f);
+    for (auto &texel : img.p) {
+      const rgba c = unpack(texel);
+      const float a = c[3] / 255.f;
+      texel = pack(rgba{c[0] * a, c[1] * a, c[2] * a, c[3]});
+    }
     lod.push_back(move(img));
-    while (w > 4 && h > 4) {
-      w /= 2;
-      h /= 2;
+    while (w > 1 || h > 1) {
+      const int pw = w, ph = h;
+      w = max(1, w / 2);
+      h = max(1, h / 2);
       Image mip{w, h, vector<u32>(w * h)};
       auto &prev = lod.back();
       for (int y = 0; y < h; y++)
         for (int x = 0; x < w; x++) {
-          u32 *row = prev.p.data() + 2 * y * prev.w + 2 * x;
+          const int x0 = min(2 * x, pw - 1), x1 = min(2 * x + 1, pw - 1),
+                    y0 = min(2 * y, ph - 1), y1 = min(2 * y + 1, ph - 1);
+          const u32 *p = prev.p.data();
           mip.p[y * w + x] =
-              pack((unpack(row[0]) + unpack(row[1]) + unpack(row[prev.w]) +
-                    unpack(row[prev.w + 1])) *
+              pack((unpack(p[y0 * pw + x0]) + unpack(p[y0 * pw + x1]) +
+                    unpack(p[y1 * pw + x0]) + unpack(p[y1 * pw + x1])) *
                    .25f);
         }
       lod.push_back(move(mip));
+    }
+  }
+  // Alpha-tested cut-outs (foliage, tea bushes, portraits) thin out as plain
+  // box mips average their alpha. Rescale each level's alpha so the share of
+  // texels passing the 96/255 test matches the base level.
+  void keepCoverage() {
+    constexpr float cut = 96.f;
+    auto passing = [](const Image &im, float scale) {
+      size_t n = 0;
+      for (u32 t : im.p)
+        n += float(t >> 24) * scale >= cut;
+      return double(n) / im.p.size();
+    };
+    const double target = passing(lod[0], 1.f);
+    if (target <= 0 || target >= 1)
+      return;
+    for (size_t i = 1; i < lod.size(); i++) {
+      auto &im = lod[i];
+      float lo = .25f, hi = 4.f;
+      for (int k = 0; k < 14; k++) {
+        const float mid = sqrtf(lo * hi);
+        (passing(im, mid) < target ? lo : hi) = mid;
+      }
+      const float scale = sqrtf(lo * hi);
+      for (auto &t : im.p) {
+        const rgba c = unpack(t);
+        const float a = min(255.f, c[3] * scale), k = a / max(1.f, c[3]);
+        t = pack(rgba{c[0] * k, c[1] * k, c[2] * k, a});
+      }
     }
   }
 };
@@ -150,9 +235,17 @@ void init() {
     f.read((char *)b.items.data(), 76 * b.items.size());
     assert(f);
   }
-#pragma omp parallel for num_threads(4)
-  for (int i = 0; i < (int)textures.size(); i++)
+  // Textures drawn only through the alpha test keep their coverage in mips.
+  vector<char> tested(textures.size(), 0), blended(textures.size(), 0);
+  for (auto &b : batches)
+    if (b.tex >= 0)
+      (b.flag == 4 || b.opacity < .995f ? blended : tested)[(int)b.tex] = 1;
+#pragma omp parallel for num_threads(8)
+  for (int i = 0; i < (int)textures.size(); i++) {
     textures[i].read(i);
+    if (tested[i] && !blended[i])
+      textures[i].keepCoverage();
+  }
 }
 struct PV {
   V p;
@@ -165,11 +258,14 @@ struct PV {
             mix4(clr, b.clr, t)};
   }
 };
+// Darkens the pale hedge-card tint toward the bush vertex colours.
+constexpr V kHedgeTint{.62f, .62f, .62f};
 struct Draw {
   M m;
   float depth, alpha;
   const Batch *batch;
   V color;
+  float cut = 96; // alpha-test threshold, 0..255
 };
 struct Camera {
   const Frame *f;
@@ -177,8 +273,9 @@ struct Camera {
   M view;
   V eye;
   float focal;
-  vector<float> depth;
-  vector<u32> rgb;
+  vector<float> depth; // RW x RH, 1 / view depth
+  vector<u32> rgb;     // RW x RH supersampled colour
+  vector<u32> out;     // W x H resolved, graded film frame
   vector<PV> v;
   vector<Draw> lists[3];
   rgba fogColor;
@@ -188,10 +285,11 @@ struct Camera {
   // audited.
   vector<unsigned short> owners;
   unsigned short tag = 0;
+  float cut = 96;
   float coverage = 0;
   int worst = -1;
   vector<Draw *> audit;
-  Camera() : depth(N), rgb(N), owners(N / 16) {}
+  Camera() : depth(RN), rgb(RN), out(N), owners(N / 16) {}
   void measure() {
     vector<int> pixels(audit.size() + 1);
     for (int id : owners)
@@ -207,11 +305,11 @@ struct Camera {
   }
   void project(PV &a) {
     a.q = 1.f / -a.p.z;
-    a.x = a.p.x * focal * a.q + W * .5f;
-    a.y = -a.p.y * focal * a.q + H * .5f;
+    a.x = a.p.x * focal * a.q + RW * .5f;
+    a.y = -a.p.y * focal * a.q + RH * .5f;
     a.mask = a.p.z > -.06f
                  ? 16
-                 : (a.x < 0) + (a.y < 0) * 2 + (a.x > W) * 4 + (a.y > H) * 8;
+                 : (a.x < 0) + (a.y < 0) * 2 + (a.x > RW) * 4 + (a.y > RH) * 8;
   }
   template <bool MAP, bool ALPHA>
   inline void tri(const PV &a, const PV &b, const PV &c, const Batch &batch,
@@ -223,23 +321,23 @@ struct Camera {
     float inv = 1.f / det;
     float ux = cy * inv, uy = -cx * inv, vx = -by * inv, vy = bx * inv;
     int y0 = max(0, (int)ceilf(min(a.y, min(b.y, c.y)))),
-        y1 = min(H - 1, (int)floorf(max(a.y, max(b.y, c.y))));
+        y1 = min(RH - 1, (int)floorf(max(a.y, max(b.y, c.y))));
     if (y1 < y0)
       return;
-    const Image *tex = nullptr;
+    const Texture *tex = nullptr;
+    float tw = 0, th = 0;
     if constexpr (MAP) {
-      auto &mips = textures[(int)batch.tex].lod;
-      float rho =
-          fabsf(((b.u - a.u) * (c.v - a.v) - (c.u - a.u) * (b.v - a.v)) * inv *
-                mips[0].w * mips[0].h);
-      int mip = clamp(((int)((bit_cast<u32>(rho) >> 23)) - 127) / 2, 0,
-                      (int)mips.size() - 1);
-      tex = &mips[mip];
+      tex = &textures[(int)batch.tex];
+      tw = tex->lod[0].w;
+      th = tex->lod[0].h;
     }
     const float db = b.q - a.q, dc = c.q - a.q, dq = db * ux + dc * vx;
     const float ua = a.u * a.q, va = a.v * a.q, ub = b.u * b.q - ua,
                 uc = c.u * c.q - ua, vb = b.v * b.q - va, vc = c.v * c.q - va;
     const float du = ub * ux + uc * vx, dv = vb * ux + vc * vx;
+    // Screen-y gradients of the perspective numerators, for per-pixel LOD.
+    const float dqy = db * uy + dc * vy, duy = ub * uy + uc * vy,
+                dvy = vb * uy + vc * vy;
     rgba bc = b.clr - a.clr, cc = c.clr - a.clr, dx = bc * ux + cc * vx;
     const PV *p = &a, *q = &b, *r = &c;
     if (p->y > q->y)
@@ -255,7 +353,7 @@ struct Camera {
       float left = p->x + (y - p->y) * sl,
             right = y < q->y ? p->x + (y - p->y) * sa : q->x + (y - q->y) * sb;
       int start = max(0, (int)ceilf(min(left, right) - .0003f)),
-          end = min(W - 1, (int)floorf(max(left, right) + .0003f));
+          end = min(RW - 1, (int)floorf(max(left, right) + .0003f));
       if (start > end)
         continue;
       float wb = (start - a.x) * ux + (y - a.y) * uy,
@@ -265,19 +363,25 @@ struct Camera {
       rgba col = a.clr + bc * wb + cc * wc;
       for (int x = start; x <= end;
            x++, z += dq, tu += du, tv += dv, col += dx) {
-        const int index = y * W + x;
+        const int index = y * RW + x, sx = x, sy = y;
         if (z <= depth[index])
           continue;
         rgba color = col * 255.f;
         float alpha = opacity;
         if constexpr (MAP) {
-          float dist = 1.f / z;
-          u32 pix = tex->sample(tu * dist, tv * dist);
+          const float dist = 1.f / z, su = tu * dist, sv = tv * dist;
+          // d(u/q)/dx = (du - u dq) / q, in texels of the base level. The
+          // larger axis picks the level, so grazing rows never under-filter.
+          const float ux_ = (du - su * dq) * dist * tw,
+                      vx_ = (dv - sv * dq) * dist * th,
+                      uy_ = (duy - su * dqy) * dist * tw,
+                      vy_ = (dvy - sv * dqy) * dist * th;
+          const float rho2 = max(ux_ * ux_ + vx_ * vx_, uy_ * uy_ + vy_ * vy_);
+          rgba albedo = tex->trilinear(su, sv, fastLog2(rho2 + 1e-12f));
           if constexpr (ALPHA)
-            alpha *= float(pix >> 24) / 255.f;
-          else if ((pix >> 24) < 96)
+            alpha *= albedo[3] / 255.f;
+          else if (albedo[3] < cut)
             continue;
-          rgba albedo = unpack(pix);
           if (batch.flag == 5)
             albedo = mix4(albedo, rgba{1, 1, 1, 1} * albedo[1], .86f) * 1.38f;
           color = col * albedo;
@@ -287,6 +391,8 @@ struct Camera {
           color = color * rgba{1.09f, 1.004f, .895f, 1.f} + rgba{6, 2, 0, 0};
         }
         if (batch.flag == 11) {
+          // Ripple and glint patterns are defined in output-pixel units.
+          const float x = float(sx) * (1.f / SS), y = float(sy) * (1.f / SS);
           float water = sat((1.f / z - 24.f) * .0036f);
           float ripples = sin(y * .39f + sin(x * .018f + f->t * .53f) * 1.7f +
                               f->t * 1.7f) *
@@ -319,8 +425,9 @@ struct Camera {
           color = mix4(unpack(rgb[index]), color, alpha);
         } else {
           depth[index] = z;
-          if (!((x | y) & 3))
-            owners[(y >> 2) * (W / 4) + (x >> 2)] = tag;
+          // One owner sample per 4 x 4 output pixels (480 x 270).
+          if (!((x | y) & (4 * SS - 1)))
+            owners[(y / (4 * SS)) * (W / 4) + x / (4 * SS)] = tag;
         }
         rgb[index] = pack(color);
       }
@@ -374,13 +481,20 @@ struct Camera {
       shadow = .7f + .3f * sm(sw + .52f);
     }
     V albedo{sqrtf(tint.x), sqrtf(tint.y), sqrtf(tint.z)};
+    // Tea hedge cards (the only small foliage planes) stand a few centimetres
+    // proud of the bush tops. Lit as bright foliage they drew pale streaks
+    // along every row, so shade them as the top of the bush they belong to.
+    const bool hedge = b.flag == 2 && g.v.size() == 4 && m.y.len() < 2.5f;
+    if (hedge)
+      albedo = albedo * kHedgeTint;
     M normal = m;
     normal.x = m.x * (1.f / max(.0000001f, m.x.dot(m.x)));
     normal.y = m.y * (1.f / max(.0000001f, m.y.dot(m.y)));
     normal.z = m.z * (1.f / max(.0000001f, m.z.dot(m.z)));
     auto count = g.v.size();
     v.resize(count);
-    const bool foliage = b.flag == 2, flat = b.flag == 3 || b.flag == 9;
+    const bool foliage = b.flag == 2 && !hedge,
+               flat = b.flag == 3 || b.flag == 9;
     float wind = foliage ? .009f * sinf(f->t * 1.52f + m.t.z + m.t.x * .7f) : 0;
     int mask = 31;
     for (size_t j = 0; j < count; j++) {
@@ -393,7 +507,7 @@ struct Camera {
       mask &= a.mask;
       a.u = q.u;
       a.v = q.v;
-      V n = normal.rot(q.n).norm();
+      V n = hedge ? V{0, 1, 0} : normal.rot(q.n).norm();
       float d = n.dot(sun);
       float lit = sat(d) * shadow, amb = .64f + n.y * .11f;
       if (foliage) {
@@ -461,7 +575,7 @@ struct Camera {
     fill(owners.begin(), owners.end(), 0);
     for (auto &list : lists)
       list.clear();
-    float hf = W * .5f / focal, vf = H * .5f / focal;
+    float hf = RW * .5f / focal, vf = RH * .5f / focal;
     for (auto &b : batches) {
       if (b.sector > -9000 && abs(b.sector - f->s) > (f->s >= 4160 ? 310 : 202))
         continue;
@@ -488,7 +602,7 @@ struct Camera {
             g.radius * sqrtf(max({m.x.dot(m.x), m.y.dot(m.y), m.z.dot(m.z)}));
         if (z + r < .06f || abs(p.x) > hf * z + 1.7f * r ||
             abs(p.y) > vf * z + 1.4f * r ||
-            z > (f->s >= 4160 ? 300 : 205) + r || r * focal < z * 1.22f)
+            z > (f->s >= 4160 ? 300 : 205) + r || r * focal < z * 1.22f * SS)
           continue;
         if (b.flag != 11 && g.v.size() > 500 && g.v.size() < 4000 && z > 26)
           continue;
@@ -516,6 +630,14 @@ struct Camera {
             abs(m.t.z + 4235.f) < 55.f && m.t.x > -59.f &&
             m.t.x < max(-39.f, -16.f + .35f * (m.t.z + 4200.f)))
           continue;
+        // With the engine leading, the cab camera after the tunnel rides 33.8 m
+        // further up the line, past three lineside crowns at arm's length.
+        // Keep them out of that whole cab shot, like the tracking corridors
+        // above, so none fills the frame and none pops mid-shot.
+        if (f->camera == 0 && f->t >= 60 && f->t < 70 && b.flag == 2 &&
+            r > 2 && m.t.x > 35.f && m.t.x < 56.f && m.t.z > -953.f &&
+            m.t.z < -944.f)
+          continue;
         if (outside && b.dyn < 0 && b.sector > -9000 && g.v.size() < 4000) {
           // Keep the lens clear of the nearest row when tracking the pickers.
           if (f->t >= 97 && f->t < 107 && z < 2.4f && g.v.size() == 60)
@@ -540,8 +662,23 @@ struct Camera {
           if (alpha < .012f)
             continue;
         }
+        // Foliage cards seen edge-on are a sliver of their brightest texels:
+        // the streaks along the tea rows, and vertical smears on crossed tree
+        // crowns. Erode them through the alpha test as they turn edge-on.
+        // Small hedge and grass cards fade early; crossed crowns keep their
+        // second card facing the lens, so they fade only near grazing.
+        float cut = 96;
+        if (b.flag == 2 && g.v.size() == 4) {
+          const bool small = m.y.len() < 2.5f;
+          const float facing = fabsf(m.z.norm().dot((eye - m.t).norm()));
+          const float fade = small ? sm((facing - .06f) / .3f)
+                                   : sm((facing - .03f) / .14f);
+          if (fade <= 0)
+            continue;
+          cut = 96 + 159 * (1 - fade);
+        }
         int l = b.flag == 4 || alpha < .995 ? 2 : b.flag == 2 ? 1 : 0;
-        lists[l].push_back({m, z, alpha, &b, inst.color});
+        lists[l].push_back({m, z, alpha, &b, inst.color, cut});
       }
     }
     for (int i = 0; i < 3; i++) {
@@ -566,6 +703,7 @@ struct Camera {
           audit.push_back(&cmd);
           tag = audit.size();
         }
+        cut = cmd.cut;
         draw(cmd);
       }
       if (i == 1)
@@ -582,11 +720,12 @@ struct Camera {
     auto &sky = textures[biome * 2].lod[0],
          &ridge = textures[biome * 2 + 1].lod[0];
     float turn = 2.35f - atan2f(f->sun.x, -f->sun.z);
-    // Spherical sky and near mountains, evaluated on an 8 pixel grid.
-    constexpr int step = 8;
-    for (int y = 0; y < H; y += step)
-      for (int x = 0; x < W; x += step) {
-        V p = view.rev({x - W * .5f, H * .5f - y, -focal});
+    // Spherical sky and near mountains, evaluated on a 16 sample grid.
+    constexpr int step = 16;
+    static_assert(RW % step == 0 && RH % step == 0);
+    for (int y = 0; y < RH; y += step)
+      for (int x = 0; x < RW; x += step) {
+        V p = view.rev({x - RW * .5f, RH * .5f - y, -focal});
         float az = atan2f(p.x, -p.z), el = asinf(p.y / p.len());
         auto ray = [&](float u, float v) { return view.rev({u, v, 0}); };
         float iz = 1.f / (p.z * p.z + p.x * p.x), den = sqrtf(iz) / p.dot(p);
@@ -598,7 +737,7 @@ struct Camera {
               vy = dv(ray(0, -1));
         for (int j = 0; j < step; j++)
           for (int i = 0; i < step; i++) {
-            int k = (y + j) * W + x + i;
+            int k = (y + j) * RW + x + i;
             if (depth[k] > 0 && (f->s < 4160 || depth[k] > 1.f / 180.f))
               continue;
             float a = az + ux * i + uy * j,
@@ -606,14 +745,14 @@ struct Camera {
             float u = (a + turn) * .159155f + .5f;
             u -= floorf(u);
             h = clamp(h, .002f, .998f);
-            rgba c = unpack(sky.sample(.94f * u, h));
+            rgba c = sky.sample(.94f * u, h);
             if (u < .0638298f)
-              c = mix4(unpack(sky.sample(.94f + .94f * u, h)), c,
+              c = mix4(sky.sample(.94f + .94f * u, h), c,
                        sm(u / .0638298f));
             float t = a * .31831f + .32f + f->s * .00081f + eye.x * .0012f,
                   ry = (h - .505f) * 4.28f + .725f;
             if (ry > 0 && ry < 1) {
-              rgba d = unpack(ridge.sample(abs(2 * (t - floorf(t)) - 1), ry));
+              rgba d = ridge.sample(abs(2 * (t - floorf(t)) - 1), ry);
               c = mix4(c, d * rgba{1.06, .97, .82, 1},
                        d[3] / 255.f * sm(ry / .28f) * sm((1 - ry) / .15f) *
                            .91f);
@@ -633,27 +772,39 @@ struct Camera {
       }
   }
   void grade() {
-    // Nearby depth discontinuities occlude bounce. A low-strength warm shoulder
-    // and cool vignette bring direct sun and the blue hour into the same
-    // palette.
+    // Resolve the 2 x 2 samples with a box filter, then grade. Nearby depth
+    // discontinuities occlude bounce; the occlusion term is averaged over the
+    // same samples so it never draws stair-stepped dark lines. A low-strength
+    // warm shoulder and cool vignette bring direct sun and the blue hour into
+    // the same palette. Every step after the resolve is linear in colour, so
+    // filtering before grading matches grading each sample.
+    constexpr int reach = 5 * SS;
     for (int y = 0; y < H; y++) {
       float v = (y - H * .5f) / H;
       for (int x = 0; x < W; x++) {
-        int k = y * W + x;
         float u = (x - W * .5f) / W, vgn = 1.054f - .53f * (u * u + v * v);
-        float z = depth[k];
-        if (z > .009f && x > 7 && y > 7 && x < W - 8 && y < H - 8) {
-          float bias = z * (1.012f + z * .009f);
-          float occ = (depth[k - 5] > bias) + (depth[k + 5] > bias) +
-                      (depth[k - 5 * W] > bias) + (depth[k + 5 * W] > bias);
-          vgn -= .048f * occ;
-        }
-        rgba c = unpack(rgb[k]);
+        const bool inner = x > 7 && y > 7 && x < W - 8 && y < H - 8;
+        rgba c{0, 0, 0, 0};
+        float occ = 0;
+        for (int j = 0; j < SS; j++)
+          for (int i = 0; i < SS; i++) {
+            const int k = (y * SS + j) * RW + x * SS + i;
+            c += unpack(rgb[k]);
+            const float z = depth[k];
+            if (z > .009f && inner) {
+              const float bias = z * (1.012f + z * .009f);
+              occ += (depth[k - reach] > bias) + (depth[k + reach] > bias) +
+                     (depth[k - reach * RW] > bias) +
+                     (depth[k + reach * RW] > bias);
+            }
+          }
+        c *= 1.f / (SS * SS);
+        vgn -= .048f * occ / (SS * SS);
         float l = c[0] * .24f + c[1] * .65f + c[2] * .11f;
         c = mix4(c, rgba{1, 1, 1, 1} * l, .087f);
         c = c * rgba{1.033f, 1.009f, .951f, 1} * vgn +
             rgba{.25f, 2.55f, 6.9f, 0};
-        rgb[k] = pack(c);
+        out[y * W + x] = pack(c);
       }
     }
   }
@@ -662,7 +813,7 @@ struct Camera {
     anim = (Anim *)(data + sizeof(Frame));
     view = f->view;
     eye = view.rev(view.t) * -1;
-    focal = H * .5f / tanf(f->fov * .00872664626f);
+    focal = RH * .5f / tanf(f->fov * .00872664626f);
     fogColor =
         rgba{sqrtf(f->fog.x), sqrtf(f->fog.y), sqrtf(f->fog.z), 1} * 273.f;
     if (f->t >= 148)
@@ -727,8 +878,8 @@ int main(int argc, char **argv) {
                  << d.depth << "\n";
         } else
           report << k << ",0,0,0,0,0,0\n";
-        dissolve(cam.rgb, k);
-        fwrite(cam.rgb.data(), 4, N, stdout);
+        dissolve(cam.out, k);
+        fwrite(cam.out.data(), 4, N, stdout);
         if (k % 120 == 0 || k == end - 1)
           fprintf(stderr, "frame %d, %.2f fps\n", k,
                   (k - start + 1) / (omp_get_wtime() - begin));

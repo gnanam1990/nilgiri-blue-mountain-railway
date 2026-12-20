@@ -331,7 +331,8 @@ if (!context) {
       a.y += sin(s * 3.2) * 0.009;
     } else {
       let drone = camera === 3;
-      seek = point(trailing(s, drone ? 20 : 32));
+      // The thumbnail frames the leading X-class, the chase the last coach.
+      seek = point(trailing(s, thumb ? 6 : drone ? 20 : 32));
       seek.y += thumb ? 2.52 : 1.5;
       let angle = look + (drone ? 0.88 + sin(t * 0.122) * 0.55 : 0.29),
         dist = drone ? 43 : 16;

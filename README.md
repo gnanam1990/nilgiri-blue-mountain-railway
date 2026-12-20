@@ -1,4 +1,4 @@
-# Nilgiri: The Blue Mountain Railway · V5
+# Nilgiri: The Blue Mountain Railway · V6
 
 A single-player WebGL 2 railway journey through the Nilgiri hills of Tamil Nadu, made with TypeScript, Three.js, postprocessing and Vite. All visual assets ship locally. No backend, account or API key is required.
 
@@ -28,9 +28,9 @@ npm run build
 
 The repository includes both public/ and dist/. The download ZIP stores shared assets once in dist/ to reduce its size. The predev and prebuild npm scripts automatically populate public/ on the first source run. Keep dist/ intact until then. If you want to work on the assets before running Vite, use `node restore-assets.mjs` first.
 
-## The V5 tour
+## The V6 tour
 
-Watch the X-class on the low tracking shot at 00:34. In the V6 code the engine leads and pulls the four coaches, with the chimney and headlamp facing the direction of travel, and steam drifts back over the coaches. The film in video/ is still the V5 render, with the engine pushing from behind, until it is re-rendered from this code. At 01:47 the train curves past the hillside cottages at Coonoor. The camera follows the line through Lovedale and lifts over Ooty Lake at sunset. The V4 soundtrack, length and subtitle timings are unchanged.
+Watch the X-class on the low tracking shot at 00:34. In V6 the engine leads and pulls the four coaches, with the chimney and headlamp facing the direction of travel, and steam drifts back over the coaches. The film in video/ and both thumbnails are rendered from this code. The thumbnails frame the leading engine. At 01:47 the train curves past the hillside cottages at Coonoor. The camera follows the line through Lovedale and lifts over Ooty Lake at sunset. The V4 soundtrack, length and subtitle timings are unchanged.
 
 | Time | Picture |
 | --- | --- |
@@ -114,7 +114,7 @@ Run these commands in the project root. Use 64-bit Linux, Node 24, Chrome or Chr
 
 ### CPU render used in this kit
 
-The supplied video was rendered on a CPU-only host. The Playwright exporter opens the production build at `?record=1&capture=native` in Ultra, exports the actual geometry and textures, then samples 10,200 individual frames. The samples include camera matrices, car and wheel transforms, people, animated steam, light and fog. The native C++ renderer projects and depth-tests the geometry for each frame. It uses its own material shading, texture filtering, foliage culling, atmospheric effects and screen-space shading. It does not reproduce all WebGL effects, particularly the browser’s shadow maps, multisampling, depth of field and bloom. Reflections, lighting and some scenery can differ between the two outputs.
+The supplied video was rendered on a CPU-only host. The Playwright exporter opens the production build at `?record=1&capture=native` in Ultra, exports the actual geometry and textures, then samples 10,200 individual frames. The samples include camera matrices, car and wheel transforms, people, animated steam, light and fog. The native C++ renderer projects and depth-tests the geometry for each frame. It uses its own material shading, foliage culling, atmospheric effects and screen-space shading. Textures are filtered trilinearly from premultiplied mip chains, with the level chosen per pixel from the larger texture-space axis. Alpha-tested foliage keeps its base-level coverage in every mip, foliage cards erode through the alpha test as they turn edge-on, and the tea hedge cards that stand just proud of the bushes are shaded as bush tops, so the tea rows show no bright streaks. Each frame is rasterised on a 2 × 2 supersampled grid and box-filtered to 1080p before grading. It does not reproduce all WebGL effects, particularly the browser’s shadow maps, depth of field and bloom. Reflections, lighting and some scenery can differ between the two outputs.
 
 Use a C++20 compiler with OpenMP and x86 SIMD support. The preparation script starts a temporary loopback server for the geometry export.
 
