@@ -12,6 +12,8 @@
     "test:route": "node route-test.mjs",
     "test:boards": "node boards-test.mjs",
     "test:mobile": "node mobile-test.mjs",
+    "test:unit": "node --test governor-test.mjs clearance-test.mjs",
+    "test:perf": "node perf-test.mjs",
     "film:audio": "node capture/mix.mjs",
     "film:check": "node capture/verify.mjs",
     "film:prepare": "node capture/prepare.mjs && bash capture/compile.sh",

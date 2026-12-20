@@ -62,7 +62,7 @@ export function train() {
 
   for (let i = 0; i < 5; i++) {
     let o = group(),
-      b = new Batch(o),
+      b = new Batch(o, false),
       a = b.add.bind(b);
     cars.push(o);
     a(dark, 0, 0.76, 0, 2.23, 0.15, 8.18);
@@ -145,7 +145,7 @@ export function train() {
         let w = group(o);
         w.position.set(j * 0.675, 0.37, z);
         wheels.push(w);
-        let spokes = new Batch(w);
+        let spokes = new Batch(w, false);
         for (let k = 0; k < 5; k++)
           spokes.add(
             i === 4 ? red : 0x242426,

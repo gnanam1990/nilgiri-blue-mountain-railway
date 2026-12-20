@@ -211,9 +211,18 @@ export function group(parent = scene as T.Object3D) {
   parent.add(o);
   return o;
 }
+// The film, thumbnails and native exporter read instanced meshes, so they keep
+// the original instanced batches. Interactive play merges them per material.
+export const live =
+  typeof location === "undefined" ||
+  !/[?&](capture|record|thumb)\b/.test(location.search);
 export class Batch {
   data = new Map<any, Map<any, any[]>>();
-  constructor(public root: T.Object3D) {}
+  /** clearable: pieces may fold away when they block the ride camera. */
+  constructor(
+    public root: T.Object3D,
+    public clearable = true,
+  ) {}
   add(
     k: any,
     x: number,
@@ -242,7 +251,22 @@ export class Batch {
     list.get(g)!.push([obj.matrix.clone(), col]);
   }
   finish() {
-    for (let [k, gs] of this.data)
+    this.root.updateWorldMatrix(true, false);
+    for (let [k, gs] of this.data) {
+      if (live && mergeable(material(k))) {
+        const merged = new T.Mesh(
+          mergePieces(
+            gs,
+            this.clearable ? this.root.matrixWorld : null,
+            (material(k) as any).vertexColors,
+          ),
+          mergedMaterial(material(k)),
+        );
+        merged.castShadow = merged.receiveShadow = true;
+        merged.userData.merged = true;
+        this.root.add(merged);
+        continue;
+      }
       for (let [g, a] of gs) {
         let o = new T.InstancedMesh(g, material(k), a.length);
         a.forEach(([m, c], i) => {
@@ -254,8 +278,131 @@ export class Batch {
         o.castShadow = k !== foliage[5];
         this.root.add(o);
       }
+    }
     this.data.clear();
   }
+}
+/** Camera clearance shared by every merged material: a segment from the
+ * camera to what it looks at. Pieces whose box it crosses fold away. */
+export const clearing = {
+  clearFrom: { value: new T.Vector3() },
+  clearTo: { value: new T.Vector3() },
+  clearOn: { value: 0 },
+};
+/** Pieces lower than this never block a view, so they never fold. */
+const FLAT = 0.6;
+const NO_BOX = 1e9;
+function mergeable(m: T.Material): boolean {
+  if (foliage.includes(m as any) || m === material("boulder")) return false;
+  // These change after the build: lamp glow per frame, tea and rock textures
+  // when their region streams in. Merged copies would not see the change.
+  if (m === lamps || m === material("tea") || m === material("rock")) return false;
+  if ((m as any).isShaderMaterial || (m as any).isRawShaderMaterial) return false;
+  // Shaders that read instanceMatrix need real instances.
+  return !String(m.onBeforeCompile).includes("instanceMatrix");
+}
+const flat = new Map<T.BufferGeometry, T.BufferGeometry>();
+function mergePieces(
+  gs: Map<T.BufferGeometry, [T.Matrix4, number][]>,
+  world: T.Matrix4 | null,
+  ownColors: boolean,
+): T.BufferGeometry {
+  let total = 0;
+  for (const [g, a] of gs) {
+    if (!flat.has(g)) {
+      const f = g.index ? g.toNonIndexed() : g;
+      if (!f.attributes.normal) f.computeVertexNormals();
+      f.computeBoundingBox();
+      flat.set(g, f);
+    }
+    total += flat.get(g)!.attributes.position.count * a.length;
+  }
+  const position = new Float32Array(total * 3),
+    normal = new Float32Array(total * 3),
+    uv = new Float32Array(total * 2),
+    color = new Float32Array(total * 3),
+    lo = new Float32Array(total * 3),
+    hi = new Float32Array(total * 3);
+  const p = new T.Vector3(),
+    n = new T.Vector3(),
+    rgb = new T.Color(),
+    tone = new T.Color(),
+    box = new T.Box3(),
+    toWorld = new T.Matrix4(),
+    normalMatrix = new T.Matrix3();
+  let at = 0;
+  for (const [g, a] of gs) {
+    const f = flat.get(g)!,
+      ps = f.attributes.position,
+      ns = f.attributes.normal,
+      us = f.attributes.uv,
+      cs = ownColors ? f.attributes.color : null;
+    for (const [m, c] of a) {
+      normalMatrix.getNormalMatrix(m);
+      rgb.set(c);
+      // The world box of this piece, or an empty box when it must not fold.
+      let min = [NO_BOX, NO_BOX, NO_BOX],
+        max = [-NO_BOX, -NO_BOX, -NO_BOX];
+      if (world) {
+        box.copy(f.boundingBox!).applyMatrix4(toWorld.multiplyMatrices(world, m));
+        if (box.max.y - box.min.y >= FLAT) {
+          min = box.min.toArray();
+          max = box.max.toArray();
+        }
+      }
+      for (let i = 0; i < ps.count; i++, at++) {
+        p.fromBufferAttribute(ps, i).applyMatrix4(m).toArray(position, at * 3);
+        n.fromBufferAttribute(ns, i).applyMatrix3(normalMatrix).normalize().toArray(normal, at * 3);
+        if (us) {
+          uv[at * 2] = us.getX(i);
+          uv[at * 2 + 1] = us.getY(i);
+        }
+        // Instancing multiplies a geometry's own vertex colours by the instance colour.
+        if (cs)
+          tone.setRGB(cs.getX(i), cs.getY(i), cs.getZ(i)).multiply(rgb).toArray(color, at * 3);
+        else rgb.toArray(color, at * 3);
+        lo.set(min, at * 3);
+        hi.set(max, at * 3);
+      }
+    }
+  }
+  const merged = new T.BufferGeometry();
+  merged.setAttribute("position", new T.BufferAttribute(position, 3));
+  merged.setAttribute("normal", new T.BufferAttribute(normal, 3));
+  merged.setAttribute("uv", new T.BufferAttribute(uv, 2));
+  merged.setAttribute("color", new T.BufferAttribute(color, 3));
+  merged.setAttribute("aPieceMin", new T.BufferAttribute(lo, 3));
+  merged.setAttribute("aPieceMax", new T.BufferAttribute(hi, 3));
+  merged.computeBoundingSphere();
+  return merged;
+}
+const mergedMaterials = new Map<T.Material, T.Material>();
+function mergedMaterial(base: T.Material): T.Material {
+  if (mergedMaterials.has(base)) return mergedMaterials.get(base)!;
+  const m = base.clone();
+  (m as any).vertexColors = true;
+  m.onBeforeCompile = (s, r) => {
+    base.onBeforeCompile(s, r);
+    Object.assign(s.uniforms, clearing);
+    s.vertexShader =
+      "attribute vec3 aPieceMin;attribute vec3 aPieceMax;\n" +
+      "uniform vec3 clearFrom;uniform vec3 clearTo;uniform float clearOn;\n" +
+      s.vertexShader.replace(
+        "#include <begin_vertex>",
+        `#include <begin_vertex>
+   if(clearOn>.5&&aPieceMin.x<=aPieceMax.x){
+     vec3 d=clearTo-clearFrom;
+     vec3 inv=1./(d+sign(d)*1e-6+vec3(1e-9));
+     vec3 t0=(aPieceMin-.15-clearFrom)*inv,t1=(aPieceMax+.15-clearFrom)*inv;
+     vec3 near=min(t0,t1),far=max(t0,t1);
+     float enter=max(max(near.x,near.y),near.z),leave=min(min(far.x,far.y),far.z);
+     if(enter<=leave&&leave>=0.&&enter<=1.)transformed*=0.;
+   }`,
+      );
+  };
+  m.customProgramCacheKey = () => base.customProgramCacheKey() + "|merged";
+  mergedMaterials.set(base, m);
+  return m;
 }
 export function sign(
   parent,
@@ -496,5 +643,7 @@ export function faceCamera(cam: T.Camera, clock: number) {
         side *
           T.MathUtils.clamp(Math.atan2(eye.z, Math.abs(eye.x)), -0.35, 0.35);
     else p.rotation.y = Math.atan2(eye.x, eye.z);
+    // Scenery groups skip automatic matrix updates in play; refresh movers.
+    p.updateMatrixWorld();
   }
 }

@@ -18,7 +18,9 @@ import {
 } from "postprocessing";
 import { chai, terrainAssets, world, view, cards, stops } from "./world";
 import { load } from "./art";
-import { sight, cutaway, grow, wind, scene, lamps } from "./model";
+import { sight, cutaway, grow, wind, scene, lamps, clearing, foliage } from "./model";
+import { Governor, pixelScale } from "./governor";
+import { collectClearable, clearSight, restoreSight } from "./clearance";
 import { train, cars, lamp, engineLamp, roll } from "./train";
 import {
   trailing,
@@ -104,7 +106,15 @@ if (!context) {
     frame = 0,
     until = 0;
   let env: T.Texture;
-  let low = true,
+  // Phones and tablets render without the post-processing chain by default.
+  const handheld =
+    /iPhone|iPad|iPod|Android|Mobile/i.test(navigator.userAgent) ||
+    (navigator.platform === "MacIntel" && navigator.maxTouchPoints > 1) ||
+    matchMedia("(pointer: coarse)").matches;
+  const tiers = ["Low", "Medium", "High", "Ultra"];
+  let tier = "Low",
+    low = true,
+    medium = false,
     ultra = false,
     composer: EffectComposer,
     dofPass: EffectPass,
@@ -116,9 +126,13 @@ if (!context) {
         ),
       ) || navigator.hardwareConcurrency < 6
         ? "Low"
-        : "High";
+        : handheld
+          ? "Medium"
+          : "High";
+  const governor = new Governor(0.6, 1);
   const local = new T.Vector3(),
     dir = new T.Vector3(),
+    mix2 = (a: number, b: number, f: number) => a + (b - a) * f,
     keys = {},
     views = ["Cab", "Window", "Chase", "Drone"];
   function resize() {
@@ -129,10 +143,7 @@ if (!context) {
     let scale =
       thumb || record
         ? 1
-        : Math.min(
-            ultra ? 1.5 : 1,
-            Math.sqrt((low ? 570000 : ultra ? 4000000 : 2000000) / w / h),
-          );
+        : pixelScale(tier, w, h, devicePixelRatio) * governor.scale;
     renderer.setSize(Math.round(w * scale), Math.round(h * scale), false);
     composer?.setSize(Math.round(w * scale), Math.round(h * scale));
   }
@@ -145,19 +156,27 @@ if (!context) {
         : $("quality").value === "Auto"
           ? autoTier
           : $("quality").value;
+    tier = q;
     low = q === "Low";
+    medium = q === "Medium";
     ultra = q === "Ultra";
     $("quality").options[0].text = "Auto · " + autoTier;
     $("quality").options[0].value = "Auto";
     scene.environment = low ? null : env;
     renderer.shadowMap.enabled = !low;
-    sun.shadow.mapSize.setScalar(ultra ? 4096 : 2048);
+    sun.shadow.mapSize.setScalar(ultra ? 4096 : medium ? 1024 : 2048);
     sun.shadow.map?.dispose();
     sun.shadow.map = null;
+    // Below High, only trunks, buildings and the train cast shadows.
+    scene.traverse((o: any) => {
+      if (o.isInstancedMesh && foliage.includes(o.material))
+        o.castShadow = !low && !medium && o.material !== foliage[5];
+    });
     composer?.dispose();
     composer = null;
     renderer.toneMapping = T.ACESFilmicToneMapping;
-    if (!low) {
+    governor.reset();
+    if (!low && !medium) {
       renderer.toneMapping = T.NoToneMapping;
       composer = new EffectComposer(renderer, {
         frameBufferType: T.HalfFloatType,
@@ -304,31 +323,44 @@ if (!context) {
     );
     wind.value = t * 1.54;
   }
+  // The point the ride camera must see; null when nothing is cleared.
+  let clearTo: T.Vector3 | null = null;
   function place() {
     let seek = point(s),
       o = cars[0],
       a = cam.position;
+    const ride = mode === "ride";
     cam.up.set(0, 1, 0);
     cutaway.value = 0;
+    clearTo = null;
     cam.fov = camera === 3 ? 43 : camera === 1 ? 68 : 64;
     if (walking) {
       a.copy(stops[station].localToWorld(local.clone()));
       cam.rotation.set(pitch, look + stops[station].rotation.y, 0, "YXZ");
     } else if (camera < 2) {
-      // Camera 0 rides above the leading engine's cab and looks over the boiler.
+      // The tour rides above the cab and looks over the boiler. In the ride the
+      // driver looks past the side of the boiler so it never fills the view.
       o = camera ? cars[1] : cars[4];
       a.copy(
         o.localToWorld(
           camera
             ? new T.Vector3(0.912, 2.339, 0.55)
-            : new T.Vector3(0, 3.36, -1.05),
+            : ride
+              ? new T.Vector3(1.55, 3.05, -1.2)
+              : new T.Vector3(0, 3.36, -1.05),
         ),
       );
       cam.quaternion.copy(o.quaternion);
       if (!camera) cam.rotateY(PI);
-      cam.rotateY(look - (camera ? 1.39 : 0));
-      cam.rotateX(pitch - (camera ? 0.025 : 0.139));
+      cam.rotateY(look - (camera ? 1.39 : ride ? 0.035 : 0));
+      cam.rotateX(pitch - (camera ? 0.025 : ride ? 0.01 : 0.139));
       a.y += sin(s * 3.2) * 0.009;
+      if (ride)
+        clearTo = dir
+          .set(0, 0, -1)
+          .applyQuaternion(cam.quaternion)
+          .multiplyScalar(camera ? 10 : 16)
+          .add(a);
     } else {
       let drone = camera === 3;
       // The thumbnail frames the leading X-class, the chase the last coach.
@@ -368,6 +400,19 @@ if (!context) {
       );
       a.y = max(a.y, land(-a.z, a.x) + 3);
       a.y += pitch * dist;
+      if (ride) {
+        // Lift the camera until the ground between it and the train is clear.
+        let lift = 0;
+        for (let k = 1; k <= 8; k++) {
+          const f = k / 9,
+            x = mix2(seek.x, a.x, f),
+            z = mix2(seek.z, a.z, f),
+            need = land(-z, x) + 1.4 - mix2(seek.y, a.y, f);
+          if (need > 0) lift = max(lift, need / f);
+        }
+        a.y += min(lift, 40);
+        clearTo = dir.copy(a).sub(seek).setLength(1.2).add(seek);
+      }
       cam.lookAt(seek);
       sight.value.copy(seek);
       cutaway.value = thumb ? 0 : 1;
@@ -375,6 +420,12 @@ if (!context) {
     if (mode === "tour" && camera >= 2) composeShot(tour, s, cam);
     if (mode === "tour" && camera >= 2) cutaway.value = 2;
     if (mode === "tour" && camera === 0) cam.fov = 58;
+    if (ride && cam.aspect < 1) {
+      // Portrait screens keep a usable horizontal field of view.
+      const wide = camera >= 2 && !walking ? 50 : 58,
+        need = (2 * Math.atan(Math.tan((wide * PI) / 360) / cam.aspect) * 180) / PI;
+      cam.fov = min(max(cam.fov, need), 80);
+    }
     if (mode === "tour" && tour < 8) {
       a.copy(
         stops[0].localToWorld(
@@ -388,12 +439,13 @@ if (!context) {
   }
   function render() {
     roll(s, t, v);
-    view(s, t, low);
+    view(s, t, low || medium);
     if (mode === "tour") for (const card of cards) card.visible = false;
     place();
     weather();
     faceCamera(cam, t);
-    if (low) renderer.render(scene, cam);
+    clearSight(clearing, cam.position, clearTo);
+    if (!composer) renderer.render(scene, cam);
     else {
       dofPass.enabled = mode === "tour";
       if (dofPass.enabled) {
@@ -412,6 +464,7 @@ if (!context) {
       grade.tick(t, mode === "tour");
       composer.render(1 / 60);
     }
+    restoreSight();
   }
   let collected: number[] = JSON.parse(localStorage.getItem("nilgiri") || "[]");
   function message(str, duration = 4) {
@@ -640,17 +693,14 @@ if (!context) {
       render();
       if (mode === "tour") playTour(t, $("audio").checked);
       else ambience(v, s, $("rain").checked, $("audio").checked);
-      if (
-        ++frame === 100 &&
-        $("quality").value === "Auto" &&
-        !low &&
-        !record &&
-        now - elapsed > 3150
-      ) {
-        autoTier = "Low";
+      frame++;
+      // Lower the resolution while frames run slow, then the tier on Auto.
+      const step = record ? null : governor.sample(dt);
+      if (step === "resize") resize();
+      else if (step === "tier" && $("quality").value === "Auto" && !low) {
+        autoTier = tiers[tiers.indexOf(tier) - 1];
         quality();
       }
-      if (frame === 20) elapsed = now;
     }
     animationId = requestAnimationFrame(loop);
   }
@@ -847,6 +897,7 @@ if (!context) {
     ]);
     await world((f) => (bar.value = 40 + 55 * f));
     collected.forEach((i) => (cards[i].visible = false));
+    collectClearable(scene, [...cars, ...cards], foliage);
     quality();
     bar.value = 100;
     if (thumb) {

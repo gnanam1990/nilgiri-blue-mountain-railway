@@ -7,6 +7,7 @@ import * as T from "three";
 import {
   cube,
   Batch,
+  live,
   group,
   mesh,
   plane,
@@ -56,6 +57,7 @@ export function chai(t: number) {
     m.position.set(5.26, 1.8 + a * 0.34, 1.26 + 0.07 * Math.sin(a * 6 + i));
     m.scale.set(0.1 + a * 0.24, 0.39 + a * 0.67, 1);
     m.material.opacity = 0.43 * (1 - a);
+    m.updateMatrixWorld();
   });
 }
 const stoneChip = new T.IcosahedronGeometry(0.55, 0),
@@ -1273,6 +1275,12 @@ export async function world(progress) {
     scene.add(m);
     mist.push(m);
   }
+  // Terrain sectors and stations stay put: skip their matrix pass in play.
+  if (live)
+    for (const o of [...chunks, ...stops]) {
+      o.updateMatrixWorld(true);
+      o.matrixWorldAutoUpdate = false;
+    }
 }
 export function view(s, t, low) {
   waterTime(t);
@@ -1298,15 +1306,21 @@ export function view(s, t, low) {
     if (o.userData.tea) {
       let tea = o.userData.tea;
       tea.visible = d < (low ? 113 : 153);
-      tea.children[0].count = Math.floor(
-        tea.children[0].instanceMatrix.count * (d > (low ? 75 : 148) ? 0.5 : 1),
-      );
+      // Merged batches may come first; thin the tea bushes as before.
+      const hedge = (tea.userData.hedge ??= tea.children.find(
+        (c: any) => c.isInstancedMesh && c.material === material("tea"),
+      ));
+      if (hedge)
+        hedge.count = Math.floor(
+          hedge.instanceMatrix.count * (d > (low ? 75 : 148) ? 0.5 : 1),
+        );
     }
   });
   stops.forEach((o, i) => {
     o.visible = abs(s - i * 400) < 136;
     cards[i].rotation.y = t * 1.6;
     cards[i].position.y = 1.61 + 0.09 * sin(t * 3);
+    if (o.visible) cards[i].updateMatrixWorld();
   });
   falls.forEach(
     (m, i) =>
