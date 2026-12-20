@@ -16,6 +16,7 @@ const browser = await chromium.launch({
   channel: process.env.CHANNEL || "chrome",
   headless: false,
   args: [
+    "--mute-audio",
     "--ignore-gpu-blocklist",
     "--disable-frame-rate-limit",
     "--disable-gpu-vsync",

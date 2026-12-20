@@ -16,7 +16,7 @@ import {
   ToneMappingEffect,
   ToneMappingMode,
 } from "postprocessing";
-import { chai, terrainAssets, world, view, cards, stops } from "./world";
+import { chai, terrainAssets, world, view, cards, stops, sprayNear } from "./world";
 import { load } from "./art";
 import { sight, cutaway, grow, wind, scene, lamps, clearing, foliage } from "./model";
 import { Governor, pixelScale } from "./governor";
@@ -272,7 +272,12 @@ if (!context) {
       rain = $("rain").checked,
       day = smooth((min(h, 24 - h) - 4.9) / 1.55),
       warm = sat(1 - abs(h - 12) / 6),
-      inside = smooth((26 - near(s, tunnels)) / 5);
+      // The tunnel darkens the scene for views that ride with the train. In
+      // the ride the chase and drone cameras stay outside, above the hill.
+      inside =
+        mode === "ride" && camera >= 2 && !walking
+          ? 0
+          : smooth((26 - near(s, tunnels)) / 5);
     let light = day * (rain ? 0.39 : 1);
     const gold = 1 - smooth((warm - 0.16) / 0.54);
     const az = 1.18 + smooth((h - 7) / 10) * 4.21,
@@ -310,6 +315,12 @@ if (!context) {
       0.002 * sat(s / 4300) +
       inside * 0.06 +
       max(0, 6 - cam.position.y + point(s).y) * 0.00014;
+    // Ride chase and drone: keep the train at most half lost in the mist.
+    if (mode === "ride" && camera >= 2 && !walking)
+      fog.density = min(
+        fog.density,
+        0.83 / max(20, cam.position.distanceTo(sight.value)),
+      );
     lamps.emissiveIntensity = 2 + 4 * (1 - day);
     engineLamp.intensity = 0.36 + 1.12 * max(inside, 1 - day);
     lamp.intensity = 3 + 570 * max(inside, 1 - day);
@@ -325,6 +336,9 @@ if (!context) {
   }
   // The point the ride camera must see; null when nothing is cleared.
   let clearTo: T.Vector3 | null = null;
+  // Ride chase/drone lift above intervening ground, eased so it never jumps.
+  let groundLift = 0,
+    liftClock = 0;
   function place() {
     let seek = point(s),
       o = cars[0],
@@ -410,7 +424,15 @@ if (!context) {
             need = land(-z, x) + 1.4 - mix2(seek.y, a.y, f);
           if (need > 0) lift = max(lift, need / f);
         }
-        a.y += min(lift, 40);
+        const now = performance.now(),
+          step = min(0.1, (now - liftClock) / 1000),
+          target = min(lift, 40);
+        liftClock = now;
+        groundLift +=
+          (target - groundLift) * min(1, step * (target > groundLift ? 5 : 1.2));
+        a.y += groundLift;
+        // Stay above hedges and bushes under the camera, whatever the pitch.
+        a.y = max(a.y, land(-a.z, a.x) + 3.2);
         clearTo = dir.copy(a).sub(seek).setLength(1.2).add(seek);
       }
       cam.lookAt(seek);
@@ -442,6 +464,7 @@ if (!context) {
     view(s, t, low || medium);
     if (mode === "tour") for (const card of cards) card.visible = false;
     place();
+    sprayNear(cam.position, mode === "ride");
     weather();
     faceCamera(cam, t);
     clearSight(clearing, cam.position, clearTo);

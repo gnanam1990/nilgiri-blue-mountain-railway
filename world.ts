@@ -1346,3 +1346,20 @@ export function view(s, t, low) {
     }
   });
 }
+const fallsOpacity = 0.69,
+  spray = new T.Vector3();
+/** In the ride, fade waterfall spray that the camera flies through. */
+export function sprayNear(eye: T.Vector3, on: boolean) {
+  for (const m of falls) {
+    const mat = m.material as T.MeshBasicMaterial;
+    if (!on) {
+      mat.opacity = fallsOpacity;
+      continue;
+    }
+    m.getWorldPosition(spray);
+    // The planes are tall; measure across them, not along their height.
+    const d = Math.hypot(spray.x - eye.x, spray.z - eye.z);
+    mat.opacity = fallsOpacity * smooth((d - 14) / 26);
+  }
+}
+
