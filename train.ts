@@ -300,14 +300,15 @@ export function train() {
         );
       }
       if (!i) {
-        o.add(lamp, lamp.target);
-        lamp.position.set(0, 2, -4.13);
-        lamp.target.position.set(0, 0.6, -16);
         a(lamps, 0, 3, -4.1, 0.32, 0.14, 0.32, 0, PI / 2, 0, pole);
         instruments(o, b);
       }
     } else {
       engine(o, b);
+      // The engine leads the train, so the tunnel headlamp rides on its smokebox.
+      o.add(lamp, lamp.target);
+      lamp.position.set(0, 2.6, 4.25);
+      lamp.target.position.set(0, 0.6, 16);
       o.add(engineLamp, engineLamp.target);
       engineLamp.position.set(0, 2.91, 3.92);
       engineLamp.target.position.set(0, 2.48, 8.2);
@@ -544,8 +545,10 @@ export const smoke = Array.from({ length: 32 }, (_, i) => {
 // buffers, wheels and gear onto the uphill heading, including on a gradient.
 export const chimney = new T.Vector3(0, 3.8, 2.87);
 const up = new T.Vector3(0, 1, 0);
+export const carOffset = (i: number) => (i === 4 ? 0 : 8.45 * (i + 1));
 export function roll(s: number, t: number, v: number) {
-  cars.forEach((o, i) => pose(o, trailing(s, 8.45 * i), i === 4));
+  // The X-class leads and pulls; the four coaches follow behind it.
+  cars.forEach((o, i) => pose(o, trailing(s, carOffset(i)), i === 4));
   const angle = (railDistance(s) - railDistance(0)) / 0.37;
   for (const w of wheels) {
     const driver = w.parent === cars[4];
@@ -572,7 +575,7 @@ export function roll(s: number, t: number, v: number) {
       (1 - Math.exp(-age * 5.3)) * 3.36 +
       age * (3.28 + sin(i * 4.3 + age * 5) * 0.66);
     const metres = age * wakeLength;
-    const past = point(trailing(s, 33.8 + metres)).sub(engine.position);
+    const past = point(trailing(s, carOffset(4) + metres)).sub(engine.position);
     const wind =
       age * (1.28 + 0.66 * sin(t * 0.71) + 0.54 * sin(i * 7.96 + age * 4.2));
     const side = wind + past.dot(across) * 0.64;

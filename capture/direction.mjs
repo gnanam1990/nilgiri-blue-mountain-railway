@@ -49,16 +49,16 @@ for (let n = 0; n < 10200; n += 60) {
     const engine = car[4],
       center = position(engine);
     // Use the increasing-s tangent independent of any model's yaw or pitch.
-    const e = trailing(s, 4 * 8.45);
+    const e = trailing(s, 0);
     const tangent = point(e + 0.5)
       .sub(point(e - 0.5))
       .normalize();
     const level = tangent.clone().setY(0).normalize();
     check(center.distanceTo(point(e)) < 0.0005, "engine offset");
     check(
-      position(car[3]).distanceTo(point(trailing(s, 3 * 8.45))) < 0.0005 &&
-        projected(position(car[3]), center, tangent) > 0,
-      "engine no longer pushing",
+      position(car[0]).distanceTo(point(trailing(s, 8.45))) < 0.0005 &&
+        projected(position(car[0]), center, tangent) < 0,
+      "engine no longer leading",
     );
     if (result.frames && to > from)
       check(projected(center, previous, tangent) > 0, "reversed movement");

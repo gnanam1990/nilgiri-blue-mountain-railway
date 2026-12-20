@@ -161,7 +161,7 @@ if (!context) {
       renderer.toneMapping = T.NoToneMapping;
       composer = new EffectComposer(renderer, {
         frameBufferType: T.HalfFloatType,
-        multisampling: ultra || thumb ? 4 : 0,
+        multisampling: 4,
       });
       let normal = new NormalPass(scene, cam);
       composer.addPass(new RenderPass(scene, cam));
@@ -315,15 +315,17 @@ if (!context) {
       a.copy(stops[station].localToWorld(local.clone()));
       cam.rotation.set(pitch, look + stops[station].rotation.y, 0, "YXZ");
     } else if (camera < 2) {
-      o = cars[camera];
+      // Camera 0 rides above the leading engine's cab and looks over the boiler.
+      o = camera ? cars[1] : cars[4];
       a.copy(
         o.localToWorld(
           camera
             ? new T.Vector3(0.912, 2.339, 0.55)
-            : new T.Vector3(0, 2.328, -2.743),
+            : new T.Vector3(0, 3.36, -1.05),
         ),
       );
       cam.quaternion.copy(o.quaternion);
+      if (!camera) cam.rotateY(PI);
       cam.rotateY(look - (camera ? 1.39 : 0));
       cam.rotateX(pitch - (camera ? 0.025 : 0.139));
       a.y += sin(s * 3.2) * 0.009;
