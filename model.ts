@@ -65,7 +65,7 @@ export function material(k: any) {
       m.onBeforeCompile = (s) => {
         Object.assign(s.uniforms, { sight, cutaway });
         s.vertexShader =
-          "uniform float cutaway;uniform vec3 sight;\n" +
+          "uniform float cutaway;uniform vec3 sight;varying float vClear;\n" +
           s.vertexShader.replace(
             "#include <begin_vertex>",
             `#include <begin_vertex>
@@ -73,7 +73,22 @@ export function material(k: any) {
      vec3 diff=instanceMatrix[3].xyz-cameraPosition;
      vec3 ray=sight-cameraPosition;
      float a=dot(ray,diff)/max(.001,dot(ray,ray));
-     if(cutaway>.5&&a>-.25&&a<1.25&&length(diff-ray*a)<20.)transformed*=.0001;`,
+     float side=length(diff-ray*a);
+     vClear=1.;
+     if(cutaway>1.5&&a>-.25&&a<1.25&&side<20.)transformed*=.0001;
+     else if(cutaway>.5&&cutaway<1.5&&a>-.25&&a<1.25)vClear=smoothstep(9.,20.,side);`,
+          );
+        s.fragmentShader =
+          "varying float vClear;\n" +
+          s.fragmentShader.replace(
+            "#include <clipping_planes_fragment>",
+            `#include <clipping_planes_fragment>
+    // Ride clearance: thin the plant with a screen-space dither instead of
+    // scaling it, so it never shrinks and grows back as the camera passes.
+    if(vClear<.999){
+      float n=fract(52.9829189*fract(dot(gl_FragCoord.xy,vec2(.06711056,.00583715))));
+      if(n>vClear) discard;
+    }`,
           );
       };
     }
@@ -152,11 +167,12 @@ export async function grow() {
       Object.assign(s.uniforms, { wind, cutaway, sight });
       const mesh = i === 5 || i === 9;
       s.vertexShader =
-        "uniform vec3 sight;uniform float wind;uniform float cutaway;\n" +
+        "uniform vec3 sight;uniform float wind;uniform float cutaway;varying float vClear;\n" +
         s.vertexShader.replace(
           "#include <begin_vertex>",
           `
    #include <begin_vertex>
+   vClear=1.;
    vec3 base=instanceMatrix[3].xyz;
    vec3 ray=sight-cameraPosition;vec3 off=base-cameraPosition;
    float ratio=dot(off,ray)/max(dot(ray,ray),.1);
@@ -181,14 +197,24 @@ export async function grow() {
    if(instanceMatrix[1][1]>3.5){ ${clearBank} }
    if(instanceMatrix[1][1]>3.5 && cutaway>.5 && ratio>-.1 && ratio<1.15){
      float clear=smoothstep(3.+ratio*4.8,8.+ratio*6.,length(off-ratio*ray));
-     transformed.y-=.48*(1.-clear);transformed*=.35+.65*clear;
+     if(cutaway>1.5){transformed.y-=.48*(1.-clear);transformed*=.35+.65*clear;}
+     else vClear=clear;
    }
    `
    }
    `,
         );
       // A diffuse skylight term on both sides approximates light through leaves.
-      s.fragmentShader = s.fragmentShader.replace(
+      s.fragmentShader = ("varying float vClear;\n" + s.fragmentShader).replace(
+        "#include <clipping_planes_fragment>",
+        `#include <clipping_planes_fragment>
+    // Ride clearance: thin the plant with a screen-space dither instead of
+    // scaling it, so it never shrinks and grows back as the camera passes.
+    if(vClear<.999){
+      float n=fract(52.9829189*fract(dot(gl_FragCoord.xy,vec2(.06711056,.00583715))));
+      if(n>vClear) discard;
+    }`,
+      ).replace(
         "#include <opaque_fragment>",
         `
     outgoingLight=outgoingLight*.82+diffuseColor.rgb*irradiance*.218;
