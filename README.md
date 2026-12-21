@@ -6,7 +6,7 @@ A single-player WebGL 2 railway journey through the Nilgiri hills of Tamil Nadu,
 
 [Walkthrough](video/nilgiri-walkthrough.mp4) · [12-frame contact sheet](screenshots/walkthrough.jpg) · [V4 and V5 at matching times](screenshots/changes.jpg) · [Widescreen thumbnail](video/thumbnail.png) · [Square thumbnail](video/thumbnail-square.png) · [Launch copy](video/post.txt)
 
-The 170-second film follows the same 60 Hz simulation as the tour. It includes an English narration, an original score, synthesized morning birds and railway sounds, English PA announcements and burned-in subtitles. The narration was voiced with ElevenLabs and mixed in after rendering, with the score lowered under each line and the PA announcements left clear. The tour starts at Mettupalayam and ends at Udhagamandalam. The movie and project files are outside the static site.
+The 170-second film follows the same 60 Hz simulation as the tour. It includes an English narration, an original score, synthesized morning birds and railway sounds, English PA announcements and burned-in subtitles. The narration and the three station announcements were voiced with ElevenLabs and mixed in after rendering, with the score lowered under each line. The tour starts at Mettupalayam and ends at Udhagamandalam. The movie and project files are outside the static site.
 
 ![The train crossing a viaduct](video/thumbnail.png)
 
@@ -153,7 +153,7 @@ npm run film:check
 npm run film:sheet
 ```
 
-Both paths use the same title and subtitle file in `capture/tour.ass`. The score and cues are in `score.ts`. Chrome uses the available voices for live announcements. The offline film uses the Flite English voice for predictable timing. The narration is not part of this pipeline, so a fresh render produces the film without it. The verification script decodes the film, checks every frame for a flat picture and checks the image dimensions, audio, frame count and post length.
+Both paths use the same title and subtitle file in `capture/tour.ass`. The score and cues are in `score.ts`. Chrome uses the available voices for live announcements. The offline film uses the Flite English voice for predictable timing. The published film replaces those Flite announcements and adds the narration afterwards, so a fresh render produces the film without them. The verification script decodes the film, checks every frame for a flat picture and checks the image dimensions, audio, frame count and post length.
 
 ### Regression checks
 
