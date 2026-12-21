@@ -17,6 +17,7 @@ const LIFT_CAP = 70;
 export type DroneState = {
   aim: number;
   side: number;
+  front: number;
   lift: number;
   ready: boolean;
 };
@@ -24,6 +25,7 @@ export type DroneState = {
 export const droneState = (): DroneState => ({
   aim: 0,
   side: 1,
+  front: 1,
   lift: 0,
   ready: false,
 });
@@ -60,6 +62,23 @@ export function sightClearance(
   return worst;
 }
 
+/** 1 films from behind the train, -1 from ahead of it. The drone stays on
+ * the far side of the subject from the nearest tunnel, never over its hill. */
+export function droneFront(aim: number) {
+  const n = tunnels.reduce((b, x) => (abs(aim - x) < abs(aim - b) ? x : b));
+  return abs(aim - n) < 110 && n < aim ? -1 : 1;
+}
+
+/** Highest ground within radius of a point, for headroom around the drone. */
+export function groundAround(x: number, z: number, radius: number) {
+  let h = land(-z, x);
+  for (let k = 0; k < 12; k++) {
+    const a = (k / 12) * 2 * Math.PI;
+    h = max(h, land(-(z + cos(a) * radius), x + sin(a) * radius));
+  }
+  return h;
+}
+
 const sideGround = (s: number, side: number) => {
   const p = point(s);
   let h = 0;
@@ -88,6 +107,7 @@ export function droneShot(
   if (!state.ready || abs(target - state.aim) > 30) {
     state.aim = target;
     state.side = sideGround(target, 1) <= sideGround(target, -1) + 6 ? 1 : -1;
+    state.front = droneFront(target);
     state.lift = 0;
     state.ready = true;
   } else state.aim += (target - state.aim) * min(1, step * 1.6);
@@ -99,15 +119,21 @@ export function droneShot(
     left = sideGround(state.aim, -1),
     want = right > left + 6 ? -1 : left > right + 6 ? 1 : state.side > 0 ? 1 : -1;
   state.side += (want - state.side) * min(1, step * 0.6);
+  state.front += (droneFront(state.aim) - state.front) * min(1, step * 0.9);
   const angle = look + state.side * (0.88 + sin(t * 0.122) * 0.55);
+  let dx = sin(angle),
+    dz = cos(angle) * state.front;
+  const span = Math.hypot(dx, dz);
+  if (span < 0.35) dx = state.side >= 0 ? 0.35 : -0.35;
+  const scale = DIST / Math.hypot(dx, dz);
   const rise =
     6 +
     sin(t * 0.31) * 3 +
     8 * smooth((near(state.aim, bridges) - 40) / 38);
   const cam = {
-    x: seek.x + sin(angle) * DIST,
+    x: seek.x + dx * scale,
     y: seek.y + rise,
-    z: seek.z + cos(angle) * DIST,
+    z: seek.z + dz * scale,
   };
   cam.y = max(cam.y, land(-cam.z, cam.x) + 3);
   cam.y += pitch * DIST;
@@ -125,6 +151,7 @@ export function droneShot(
   // Never let easing leave the hill in the way.
   state.lift = max(state.lift, goal - 2);
   cam.y += state.lift;
-  cam.y = max(cam.y, land(-cam.z, cam.x) + 4);
+  // Headroom: no slope close beside the drone may rise up into the frame.
+  cam.y = max(cam.y, land(-cam.z, cam.x) + 4, groundAround(cam.x, cam.z, 12) + 6, groundAround(cam.x, cam.z, 24) + 3);
   return { cam, seek };
 }
