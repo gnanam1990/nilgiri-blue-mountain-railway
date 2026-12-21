@@ -18,6 +18,7 @@ import {
 } from "postprocessing";
 import { chai, terrainAssets, world, view, cards, stops, sprayNear } from "./world";
 import { load } from "./art";
+import { droneShot, droneState } from "./drone.ts";
 import { sight, cutaway, grow, wind, scene, lamps, clearing, foliage } from "./model";
 import { Governor, pixelScale } from "./governor";
 import { collectClearable, clearSight, restoreSight } from "./clearance";
@@ -32,6 +33,7 @@ import {
   point,
   near,
   tunnels,
+  bridges,
   land,
   mix,
   sat,
@@ -339,6 +341,8 @@ if (!context) {
   // Ride chase/drone lift above intervening ground, eased so it never jumps.
   let groundLift = 0,
     liftClock = 0;
+  const drone = droneState();
+  let droneClock = 0;
   function place() {
     let seek = point(s),
       o = cars[0],
@@ -375,6 +379,19 @@ if (!context) {
           .applyQuaternion(cam.quaternion)
           .multiplyScalar(camera ? 10 : 16)
           .add(a);
+    } else if (ride && camera === 3 && !thumb) {
+      // The ride drone films the train where it is out in the open and rises
+      // over any hill in between, so it never sits inside a slope.
+      const now = performance.now(),
+        dt = droneClock ? (now - droneClock) / 1000 : 0;
+      droneClock = now;
+      const shot = droneShot(drone, s, t, dt, look, pitch, bridges);
+      a.set(shot.cam.x, shot.cam.y, shot.cam.z);
+      seek.set(shot.seek.x, shot.seek.y, shot.seek.z);
+      clearTo = dir.copy(a).sub(seek).setLength(1.2).add(seek);
+      cam.lookAt(seek);
+      sight.value.copy(seek);
+      cutaway.value = 1;
     } else {
       let drone = camera === 3;
       // The thumbnail frames the leading X-class, the chase the last coach.

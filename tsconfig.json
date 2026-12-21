@@ -6,7 +6,8 @@
     "skipLibCheck": true,
     "types": ["vite/client"],
     "strict": false,
-    "noEmit": true
+    "noEmit": true,
+    "allowImportingTsExtensions": true
   },
   "include": ["*.ts"]
 }
